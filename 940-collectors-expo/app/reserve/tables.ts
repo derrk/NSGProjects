@@ -72,7 +72,12 @@ export const EVENT = {
   // left open past the deadline cannot still buy at the early-bird price.
   earlyBirdPriceCents: 7500, // $75 per 8' table while the early bird runs
   standardPriceCents: 9000, // $90 per 8' table once it ends
-  earlyBirdEndsIso: "2026-12-31T23:59:59-06:00", // Wichita Falls is CST in winter
+  // Sunday 20 Dec, end of day. Short first window; revisit after week one.
+  // This is a real deadline, not a display: at this moment every quote and
+  // every new hold becomes $90 on its own. Moving it later is fine — vendors
+  // who already booked keep the price they paid — but while it reads this
+  // date the price really does rise here.
+  earlyBirdEndsIso: "2026-12-20T23:59:59-06:00", // Wichita Falls is CST in winter
   endcapPriceCents: 9000, // no end-cap tables this show; kept for the type
   bundle: {
     enabled: false, // no 6' end-cap bundles this show — all tables are uniform 8'
