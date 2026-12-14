@@ -105,11 +105,12 @@ export interface PromoCode {
 // the DB (migration 0007).
 export const PROMO_CODES: PromoCode[] = [];
 
-// 100 8' x 2.5' tables on the plan. Four are the hosts' own and are never
-// offered to the public, leaving 96 sellable. The four round tables by the
+// All 100 8' x 2.5' tables on the plan are sellable. The hosts take their own
+// tables by holding them from /admin rather than reserving ids here, so this
+// stays empty — anything listed would be hidden from the public permanently,
+// which is not what an organiser hold is for. The four round tables by the
 // entrance are seating, not inventory, and are not in the layout at all.
-// To move the hosts elsewhere, change these four ids — nothing else needs it.
-export const FOUNDER_TABLES: number[] = [1, 2, 3, 4];
+export const FOUNDER_TABLES: number[] = [];
 export const TICKET_TABLES: number[] = [];
 export const SEATING_TABLES: number[] = [];
 export const RESERVED_TABLES: number[] = [];
@@ -135,7 +136,8 @@ export const EXITS: { side: "top" | "right" | "bottom" | "left"; at: number }[] 
 // source of truth: the map, the list view and server-side validation all read
 // from it.
 //
-// Ranges: Left wall 01-14 · Right wall 15-28 · Center 1 29-46 ·
+// All 100 are sellable; organiser tables are held from /admin, not reserved
+// here. Ranges: Left wall 01-14 · Right wall 15-28 · Center 1 29-46 ·
 // Center 2 47-64 · Center 3 65-82 · Center 4 83-100.
 //
 // Within each island the order is front row left-to-right, then the two end
