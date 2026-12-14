@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import LocalLanding from "../components/LocalLanding";
 import FaqJsonLd from "../components/FaqJsonLd";
-import { SITE_URL, type Faq } from "../lib/site";
+import { SITE_URL, type Faq, VENUE } from "../lib/site";
 
 const PATH = "/sports-cards-wichita-falls";
 
@@ -21,7 +21,7 @@ export const metadata: Metadata = {
 const faqs: Faq[] = [
   {
     q: "Where can I buy sports cards in Wichita Falls?",
-    a: "At the 940 Collector's Expo — a recurring show at Sikes Senter in Wichita Falls, TX, with multiple dealers selling baseball, football, basketball and more, from bargain boxes to graded slabs.",
+    a: `At the 940 Collector's Expo — a recurring show at ${VENUE.name} in Wichita Falls, TX, with multiple dealers selling baseball, football, basketball and more, from bargain boxes to graded slabs.`,
   },
   {
     q: "Can I sell my sports card collection?",

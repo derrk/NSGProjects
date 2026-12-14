@@ -1,23 +1,20 @@
 // 940 Collector Expo — vendor table layout, pricing config, and pricing engine.
 // Layout + adjacency are authoritative spec data (do NOT infer from coordinates).
-// Coordinates are percentages of the 1030 x 1690 floor-plan reference, so the
+// Coordinates are percentages of the 900 x 1120 floor-plan reference, so the
 // map stays responsive.
 
 export type TableType = "standard" | "endcap";
 
-// Location groups on the floor plan. Numbering runs wall tables first (bottom
-// to top, so #1 on each side is nearest the main entrance), then the corners
-// and rear wall, then the centre islands working back from the entrance.
+// Location groups on the floor plan. The main entrance is the bank of doors at
+// the TOP of the plan, so numbering runs top to bottom throughout: #1 on each
+// wall is nearest the doors, and Center 1 is the island closest to them.
 export type TableGroup =
   | "left-wall"
   | "right-wall"
-  | "front-wall"
-  | "rear-wall"
   | "center-1"
   | "center-2"
   | "center-3"
-  | "center-4"
-  | "center-5";
+  | "center-4";
 export type TableStatus = "available" | "selected" | "held" | "reserved" | "blocked";
 
 // A reservation is "pending" once submitted (held awaiting Zelle payment) and
@@ -58,19 +55,25 @@ export interface TableDef {
   category?: "vendor";
 }
 
-// Matches the floor-plan reference image, so a percentage coordinate maps back
-// to its exact source pixel.
-export const CANVAS = { w: 1030, h: 1690 };
+// Matches the floor-plan reference drawing (its margins and the inventory panel
+// cropped off), so a percentage coordinate maps back to its source pixel.
+export const CANVAS = { w: 900, h: 1120 };
 
 // ---------------------------------------------------------------------------
 // Admin-configurable event settings (edit here until an admin UI/DB exists).
 // ---------------------------------------------------------------------------
 export const EVENT = {
   name: "940 Collector Expo",
-  venueName: "Sikes Senter",
+  venueName: "Ray Clymer Exhibit Hall",
   roomFt: { w: 90, h: 42 },
-  standardPriceCents: 7500, // $75 per 8' table (Nov 2026 show)
-  endcapPriceCents: 7500, // $75 (no end-cap tables this show)
+  // --- Early-bird pricing -------------------------------------------------
+  // The price rises on its own at the deadline: no deploy needed. The SERVER
+  // recomputes every total from these values when a hold is created, so a page
+  // left open past the deadline cannot still buy at the early-bird price.
+  earlyBirdPriceCents: 7500, // $75 per 8' table while the early bird runs
+  standardPriceCents: 9000, // $90 per 8' table once it ends
+  earlyBirdEndsIso: "2026-12-31T23:59:59-06:00", // Wichita Falls is CST in winter
+  endcapPriceCents: 9000, // no end-cap tables this show; kept for the type
   bundle: {
     enabled: false, // no 6' end-cap bundles this show — all tables are uniform 8'
     type: "fixed" as "fixed" | "percent",
@@ -102,10 +105,11 @@ export interface PromoCode {
 // the DB (migration 0007).
 export const PROMO_CODES: PromoCode[] = [];
 
-// All 83 tables are sellable 8' x 2.5' vendor tables. The Ticketing Counter
-// and the old plan's gray markers are NOT inventory — any table here can
-// still be held for a vendor or blocked from /admin.
-export const FOUNDER_TABLES: number[] = [];
+// 100 8' x 2.5' tables on the plan. Four are the hosts' own and are never
+// offered to the public, leaving 96 sellable. The four round tables by the
+// entrance are seating, not inventory, and are not in the layout at all.
+// To move the hosts elsewhere, change these four ids — nothing else needs it.
+export const FOUNDER_TABLES: number[] = [1, 2, 3, 4];
 export const TICKET_TABLES: number[] = [];
 export const SEATING_TABLES: number[] = [];
 export const RESERVED_TABLES: number[] = [];
@@ -114,115 +118,132 @@ export const SEED_RESERVED: number[] = [];
 export const SEED_BLOCKED: number[] = [];
 export const ENDCAP_IDS: number[] = [];
 
-// One main entrance / roll-up at the bottom of the plan. Patrons come in here,
-// hit the Ticketing Counter, then pass either side of it into the hall.
+// Main entrance: the bank of double doors across the top of the plan. The two
+// single doors on the bottom wall are exits, drawn so vendors can see them.
 export const ENTRANCES: { side: "top" | "right" | "bottom" | "left"; a: number; b: number }[] = [
-  { side: "bottom", a: 38, b: 62 },
+  { side: "top", a: 51.7, b: 66.1 },
+];
+export const EXITS: { side: "top" | "right" | "bottom" | "left"; at: number }[] = [
+  { side: "bottom", at: 14.4 },
+  { side: "bottom", at: 81.1 },
 ];
 
-// Fixed venue features — NOT bookable inventory. Percentages of the same canvas.
-export const TICKETING_COUNTER = { cx: 50, cy: 90.5, r: 4.2, label: "TICKETING COUNTER" };
-
 // ---------------------------------------------------------------------------
-// Authoritative table layout — Sikes Senter plan. 83 uniform 8' x 2.5' vendor
-// tables numbered 1-83. Coordinates are percentages of the 1030 x 1690
-// floor-plan reference. THIS is the single source of truth: the map, the list
-// view and server-side validation all read from it.
+// Authoritative table layout — Ray Clymer Exhibit Hall, January 2027 plan.
+// 100 uniform 8' x 2.5' tables numbered 1-100, traced from the venue drawing.
+// Coordinates are percentages of the 900 x 1120 reference. THIS is the single
+// source of truth: the map, the list view and server-side validation all read
+// from it.
 //
-// Ranges: Left wall 01-12 · Right wall 13-26 · Front corners 27-28 ·
-// Rear wall 29-30 · Center 1 31-40 · Center 2 41-52 · Center 3 53-64 ·
-// Center 4 65-76 · Center 5 77-83.
+// Ranges: Left wall 01-14 · Right wall 15-28 · Center 1 29-46 ·
+// Center 2 47-64 · Center 3 65-82 · Center 4 83-100.
 //
-// The private room and its four tables were dropped from this show's plan;
-// everything from the old #35 onward shifted down by 4 so the run has no gap.
-//
-// Consecutive numbers are NOT always physically adjacent — corners, island
-// ends and gaps break the run. Don't infer neighbours from the number.
+// Within each island the order is front row left-to-right, then the two end
+// caps, then the back row left-to-right. Consecutive numbers are NOT always
+// physically adjacent — the end caps break the run. Don't infer neighbours
+// from the number.
 // ---------------------------------------------------------------------------
 export const TABLE_LAYOUT: TableDef[] = [
-  { id: 1, zone: "Left Wall", group: "left-wall", x: 7.8641, y: 85.9763, w: 2.9126, h: 5.6805, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 2, zone: "Left Wall", group: "left-wall", x: 7.8641, y: 80.2959, w: 2.9126, h: 5.6805, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 3, zone: "Left Wall", group: "left-wall", x: 7.8641, y: 74.6154, w: 2.9126, h: 5.6805, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 4, zone: "Left Wall", group: "left-wall", x: 7.8641, y: 68.9349, w: 2.9126, h: 5.6805, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 5, zone: "Left Wall", group: "left-wall", x: 7.8641, y: 63.2544, w: 2.9126, h: 5.6805, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 6, zone: "Left Wall", group: "left-wall", x: 7.8641, y: 57.574, w: 2.9126, h: 5.6805, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 7, zone: "Left Wall", group: "left-wall", x: 7.8641, y: 50.4734, w: 2.9126, h: 5.6805, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 8, zone: "Left Wall", group: "left-wall", x: 7.8641, y: 41.9527, w: 2.9126, h: 5.6805, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 9, zone: "Left Wall", group: "left-wall", x: 7.8641, y: 34.8521, w: 2.9126, h: 5.6805, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 10, zone: "Left Wall", group: "left-wall", x: 7.8641, y: 26.3314, w: 2.9126, h: 5.6805, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 11, zone: "Left Wall", group: "left-wall", x: 7.8641, y: 19.2308, w: 2.9126, h: 5.6805, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 12, zone: "Left Wall", group: "left-wall", x: 7.8641, y: 10.7692, w: 2.9126, h: 5.6805, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 13, zone: "Right Wall", group: "right-wall", x: 88.835, y: 85.858, w: 2.9126, h: 5.6805, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 14, zone: "Right Wall", group: "right-wall", x: 88.835, y: 80.1775, w: 2.9126, h: 5.6805, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 15, zone: "Right Wall", group: "right-wall", x: 88.835, y: 74.497, w: 2.9126, h: 5.6805, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 16, zone: "Right Wall", group: "right-wall", x: 88.835, y: 66.0947, w: 2.9126, h: 5.6805, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 17, zone: "Right Wall", group: "right-wall", x: 88.835, y: 60.4142, w: 2.9126, h: 5.6805, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 18, zone: "Right Wall", group: "right-wall", x: 88.835, y: 54.7337, w: 2.9126, h: 5.6805, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 19, zone: "Right Wall", group: "right-wall", x: 88.835, y: 49.0533, w: 2.9126, h: 5.6805, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 20, zone: "Right Wall", group: "right-wall", x: 88.835, y: 40.5325, w: 2.9126, h: 5.6805, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 21, zone: "Right Wall", group: "right-wall", x: 88.835, y: 34.8521, w: 2.9126, h: 5.6805, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 22, zone: "Right Wall", group: "right-wall", x: 88.835, y: 29.1716, w: 2.9126, h: 5.6805, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 23, zone: "Right Wall", group: "right-wall", x: 88.835, y: 23.4911, w: 2.9126, h: 5.6805, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 24, zone: "Right Wall", group: "right-wall", x: 88.835, y: 17.8107, w: 2.9126, h: 5.6805, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 25, zone: "Right Wall", group: "right-wall", x: 88.835, y: 10.7692, w: 2.9126, h: 5.6805, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 26, zone: "Right Wall", group: "right-wall", x: 88.835, y: 5.0296, w: 2.9126, h: 5.6805, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 27, zone: "Front Corner", group: "front-wall", x: 10.7767, y: 91.6568, w: 9.3204, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 28, zone: "Front Corner", group: "front-wall", x: 81.3592, y: 91.6568, w: 9.3204, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 29, zone: "Rear Wall", group: "rear-wall", x: 67.2816, y: 5.0296, w: 9.3204, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 30, zone: "Rear Wall", group: "rear-wall", x: 76.6019, y: 5.0296, w: 9.3204, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 31, zone: "Center 1", group: "center-1", x: 20.7767, y: 86.6864, w: 9.3204, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 32, zone: "Center 1", group: "center-1", x: 30.0971, y: 86.6864, w: 9.3204, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 33, zone: "Center 1", group: "center-1", x: 58.835, y: 86.6864, w: 9.3204, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 34, zone: "Center 1", group: "center-1", x: 68.1553, y: 86.6864, w: 9.3204, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 35, zone: "Center 1", group: "center-1", x: 20.7767, y: 78.8757, w: 2.9126, h: 5.6805, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 36, zone: "Center 1", group: "center-1", x: 74.9515, y: 78.5207, w: 2.9126, h: 5.6805, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 37, zone: "Center 1", group: "center-1", x: 26.5049, y: 77.7515, w: 9.3204, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 38, zone: "Center 1", group: "center-1", x: 43.4951, y: 77.7515, w: 9.3204, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 39, zone: "Center 1", group: "center-1", x: 52.8155, y: 77.7515, w: 9.3204, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 40, zone: "Center 1", group: "center-1", x: 62.1359, y: 77.7515, w: 9.3204, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 41, zone: "Center 2", group: "center-2", x: 23.301, y: 69.7633, w: 9.3204, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 42, zone: "Center 2", group: "center-2", x: 32.6214, y: 69.7633, w: 9.3204, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 43, zone: "Center 2", group: "center-2", x: 41.9417, y: 69.7633, w: 9.3204, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 44, zone: "Center 2", group: "center-2", x: 56.3107, y: 69.7633, w: 9.3204, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 45, zone: "Center 2", group: "center-2", x: 65.6311, y: 69.7633, w: 9.3204, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 46, zone: "Center 2", group: "center-2", x: 20.7767, y: 63.9645, w: 2.9126, h: 5.6805, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 47, zone: "Center 2", group: "center-2", x: 74.9515, y: 63.9645, w: 2.9126, h: 5.6805, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 48, zone: "Center 2", group: "center-2", x: 23.5922, y: 61.1834, w: 9.3204, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 49, zone: "Center 2", group: "center-2", x: 32.9126, y: 61.1834, w: 9.3204, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 50, zone: "Center 2", group: "center-2", x: 45.0485, y: 61.1834, w: 9.3204, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 51, zone: "Center 2", group: "center-2", x: 54.3689, y: 61.1834, w: 9.3204, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 52, zone: "Center 2", group: "center-2", x: 63.6893, y: 61.1834, w: 9.3204, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 53, zone: "Center 3", group: "center-3", x: 21.5534, y: 52.4852, w: 9.3204, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 54, zone: "Center 3", group: "center-3", x: 30.8738, y: 52.4852, w: 9.3204, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 55, zone: "Center 3", group: "center-3", x: 40.4854, y: 52.4852, w: 9.3204, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 56, zone: "Center 3", group: "center-3", x: 49.8058, y: 52.4852, w: 9.3204, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 57, zone: "Center 3", group: "center-3", x: 65.2427, y: 52.4852, w: 9.3204, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 58, zone: "Center 3", group: "center-3", x: 20.7767, y: 44.7929, w: 2.9126, h: 5.6805, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 59, zone: "Center 3", group: "center-3", x: 74.5631, y: 46.1538, w: 2.9126, h: 5.6805, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 60, zone: "Center 3", group: "center-3", x: 25.4369, y: 43.9645, w: 9.3204, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 61, zone: "Center 3", group: "center-3", x: 34.7573, y: 43.9645, w: 9.3204, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 62, zone: "Center 3", group: "center-3", x: 44.0777, y: 43.9645, w: 9.3204, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 63, zone: "Center 3", group: "center-3", x: 55.9223, y: 43.9645, w: 9.3204, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 64, zone: "Center 3", group: "center-3", x: 65.2427, y: 43.9645, w: 9.3204, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 65, zone: "Center 4", group: "center-4", x: 21.5534, y: 34.8521, w: 9.3204, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 66, zone: "Center 4", group: "center-4", x: 30.8738, y: 34.8521, w: 9.3204, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 67, zone: "Center 4", group: "center-4", x: 40.1942, y: 34.8521, w: 9.3204, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 68, zone: "Center 4", group: "center-4", x: 49.8058, y: 34.8521, w: 9.3204, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 69, zone: "Center 4", group: "center-4", x: 59.1262, y: 34.8521, w: 9.3204, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 70, zone: "Center 4", group: "center-4", x: 68.4466, y: 34.8521, w: 9.3204, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 71, zone: "Center 4", group: "center-4", x: 20.7767, y: 27.7515, w: 2.9126, h: 5.6805, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 72, zone: "Center 4", group: "center-4", x: 74.9515, y: 25.6213, w: 2.9126, h: 5.6805, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 73, zone: "Center 4", group: "center-4", x: 25.3398, y: 25.6213, w: 9.4175, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 74, zone: "Center 4", group: "center-4", x: 40.3883, y: 25.6213, w: 9.4175, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 75, zone: "Center 4", group: "center-4", x: 49.8058, y: 25.6213, w: 8.1553, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 76, zone: "Center 4", group: "center-4", x: 57.9612, y: 25.6213, w: 9.3204, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 77, zone: "Center 5", group: "center-5", x: 19.8058, y: 15.6805, w: 9.4175, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 78, zone: "Center 5", group: "center-5", x: 30.0971, y: 15.6805, w: 9.4175, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 79, zone: "Center 5", group: "center-5", x: 58.2524, y: 15.1479, w: 9.2233, h: 1.7751, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 80, zone: "Center 5", group: "center-5", x: 18.6408, y: 9.645, w: 2.9126, h: 5.6805, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 81, zone: "Center 5", group: "center-5", x: 39.8058, y: 10.7101, w: 2.9126, h: 5.6805, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 82, zone: "Center 5", group: "center-5", x: 54.9515, y: 11.2426, w: 2.9126, h: 5.6805, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
-  { id: 83, zone: "Center 5", group: "center-5", x: 67.4757, y: 10.7101, w: 2.9126, h: 5.6805, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 1, zone: "Left Wall", group: "left-wall", x: 8.6667, y: 15.8036, w: 2, h: 4.5536, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 2, zone: "Left Wall", group: "left-wall", x: 8.6667, y: 20.7143, w: 2, h: 4.6429, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 3, zone: "Left Wall", group: "left-wall", x: 8.6667, y: 25.7143, w: 1.8889, h: 4.6429, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 4, zone: "Left Wall", group: "left-wall", x: 8.6667, y: 32.3214, w: 2, h: 4.6429, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 5, zone: "Left Wall", group: "left-wall", x: 8.6667, y: 37.2321, w: 1.8889, h: 4.6429, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 6, zone: "Left Wall", group: "left-wall", x: 8.6667, y: 42.3214, w: 1.8889, h: 4.5536, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 7, zone: "Left Wall", group: "left-wall", x: 8.6667, y: 48.9286, w: 2, h: 4.6429, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 8, zone: "Left Wall", group: "left-wall", x: 8.6667, y: 53.8393, w: 2, h: 4.6429, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 9, zone: "Left Wall", group: "left-wall", x: 8.6667, y: 58.8393, w: 2, h: 4.6429, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 10, zone: "Left Wall", group: "left-wall", x: 8.6667, y: 65.5357, w: 1.8889, h: 4.5536, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 11, zone: "Left Wall", group: "left-wall", x: 8.6667, y: 70.4464, w: 1.8889, h: 4.5536, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 12, zone: "Left Wall", group: "left-wall", x: 8.6667, y: 75.4464, w: 1.8889, h: 4.6429, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 13, zone: "Left Wall", group: "left-wall", x: 8.6667, y: 82.0536, w: 2, h: 4.6429, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 14, zone: "Left Wall", group: "left-wall", x: 8.6667, y: 87.0536, w: 1.8889, h: 4.5536, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 15, zone: "Right Wall", group: "right-wall", x: 90.4444, y: 15.8929, w: 1.8889, h: 4.6429, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 16, zone: "Right Wall", group: "right-wall", x: 90.4444, y: 20.8036, w: 1.8889, h: 4.6429, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 17, zone: "Right Wall", group: "right-wall", x: 90.4444, y: 25.8929, w: 1.8889, h: 4.5536, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 18, zone: "Right Wall", group: "right-wall", x: 90.4444, y: 32.5, w: 1.8889, h: 4.6429, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 19, zone: "Right Wall", group: "right-wall", x: 90.4444, y: 37.4107, w: 1.8889, h: 4.5536, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 20, zone: "Right Wall", group: "right-wall", x: 90.4444, y: 42.5, w: 1.8889, h: 4.5536, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 21, zone: "Right Wall", group: "right-wall", x: 90.4444, y: 49.0179, w: 1.8889, h: 4.6429, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 22, zone: "Right Wall", group: "right-wall", x: 90.4444, y: 54.0179, w: 1.8889, h: 4.6429, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 23, zone: "Right Wall", group: "right-wall", x: 90.4444, y: 59.0179, w: 1.8889, h: 4.6429, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 24, zone: "Right Wall", group: "right-wall", x: 90.4444, y: 65.625, w: 1.8889, h: 4.6429, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 25, zone: "Right Wall", group: "right-wall", x: 90.4444, y: 70.625, w: 1.8889, h: 4.5536, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 26, zone: "Right Wall", group: "right-wall", x: 90.4444, y: 75.625, w: 1.8889, h: 4.5536, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 27, zone: "Right Wall", group: "right-wall", x: 90.4444, y: 82.2321, w: 1.8889, h: 4.6429, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 28, zone: "Right Wall", group: "right-wall", x: 90.4444, y: 87.1429, w: 1.8889, h: 4.6429, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 29, zone: "Center 1", group: "center-1", x: 24, y: 19.4643, w: 5.6667, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 30, zone: "Center 1", group: "center-1", x: 30.1111, y: 19.4643, w: 5.7778, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 31, zone: "Center 1", group: "center-1", x: 36.4444, y: 19.4643, w: 5.5556, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 32, zone: "Center 1", group: "center-1", x: 42.5556, y: 19.4643, w: 5.6667, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 33, zone: "Center 1", group: "center-1", x: 51.5556, y: 19.4643, w: 5.6667, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 34, zone: "Center 1", group: "center-1", x: 57.7778, y: 19.4643, w: 5.5556, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 35, zone: "Center 1", group: "center-1", x: 64, y: 19.4643, w: 5.6667, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 36, zone: "Center 1", group: "center-1", x: 70, y: 19.4643, w: 5.6667, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 37, zone: "Center 1", group: "center-1", x: 19, y: 21.7857, w: 2, h: 4.6429, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 38, zone: "Center 1", group: "center-1", x: 78.5556, y: 21.875, w: 1.8889, h: 4.5536, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 39, zone: "Center 1", group: "center-1", x: 24, y: 27.9464, w: 5.6667, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 40, zone: "Center 1", group: "center-1", x: 30.2222, y: 27.9464, w: 5.6667, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 41, zone: "Center 1", group: "center-1", x: 36.4444, y: 27.8571, w: 5.6667, h: 1.6071, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 42, zone: "Center 1", group: "center-1", x: 42.5556, y: 27.9464, w: 5.6667, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 43, zone: "Center 1", group: "center-1", x: 51.5556, y: 27.9464, w: 5.6667, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 44, zone: "Center 1", group: "center-1", x: 57.6667, y: 27.8571, w: 5.6667, h: 1.6071, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 45, zone: "Center 1", group: "center-1", x: 64, y: 27.9464, w: 5.6667, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 46, zone: "Center 1", group: "center-1", x: 70, y: 27.8571, w: 5.6667, h: 1.6071, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 47, zone: "Center 2", group: "center-2", x: 24.5556, y: 36.5179, w: 5.6667, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 48, zone: "Center 2", group: "center-2", x: 30.7778, y: 36.4286, w: 5.6667, h: 1.6071, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 49, zone: "Center 2", group: "center-2", x: 37, y: 36.5179, w: 5.6667, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 50, zone: "Center 2", group: "center-2", x: 43.1111, y: 36.5179, w: 5.7778, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 51, zone: "Center 2", group: "center-2", x: 52.1111, y: 36.5179, w: 5.6667, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 52, zone: "Center 2", group: "center-2", x: 58.2222, y: 36.5179, w: 5.6667, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 53, zone: "Center 2", group: "center-2", x: 64.5556, y: 36.5179, w: 5.6667, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 54, zone: "Center 2", group: "center-2", x: 70.6667, y: 36.5179, w: 5.6667, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 55, zone: "Center 2", group: "center-2", x: 19.7778, y: 38.75, w: 2, h: 4.6429, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 56, zone: "Center 2", group: "center-2", x: 78.5556, y: 39.0179, w: 1.8889, h: 4.5536, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 57, zone: "Center 2", group: "center-2", x: 24.5556, y: 44.9107, w: 5.7778, h: 1.6071, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 58, zone: "Center 2", group: "center-2", x: 30.7778, y: 44.9107, w: 5.6667, h: 1.6071, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 59, zone: "Center 2", group: "center-2", x: 37, y: 45, w: 5.6667, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 60, zone: "Center 2", group: "center-2", x: 43.1111, y: 45, w: 5.7778, h: 1.4286, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 61, zone: "Center 2", group: "center-2", x: 52.1111, y: 45, w: 5.7778, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 62, zone: "Center 2", group: "center-2", x: 58.2222, y: 44.9107, w: 5.7778, h: 1.6071, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 63, zone: "Center 2", group: "center-2", x: 64.5556, y: 45, w: 5.6667, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 64, zone: "Center 2", group: "center-2", x: 70.6667, y: 45, w: 5.6667, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 65, zone: "Center 3", group: "center-3", x: 25.2222, y: 56.6071, w: 5.6667, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 66, zone: "Center 3", group: "center-3", x: 31.2222, y: 56.6071, w: 5.7778, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 67, zone: "Center 3", group: "center-3", x: 37.5556, y: 56.6071, w: 5.6667, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 68, zone: "Center 3", group: "center-3", x: 43.6667, y: 56.6071, w: 5.7778, h: 1.6071, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 69, zone: "Center 3", group: "center-3", x: 52.6667, y: 56.6071, w: 5.6667, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 70, zone: "Center 3", group: "center-3", x: 58.8889, y: 56.6071, w: 5.5556, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 71, zone: "Center 3", group: "center-3", x: 65.1111, y: 56.6071, w: 5.6667, h: 1.6071, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 72, zone: "Center 3", group: "center-3", x: 71.2222, y: 56.6071, w: 5.6667, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 73, zone: "Center 3", group: "center-3", x: 19.4444, y: 59.2857, w: 1.8889, h: 4.5536, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 74, zone: "Center 3", group: "center-3", x: 79.1111, y: 59.1964, w: 2, h: 4.4643, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 75, zone: "Center 3", group: "center-3", x: 25.2222, y: 65.1786, w: 5.6667, h: 1.4286, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 76, zone: "Center 3", group: "center-3", x: 31.2222, y: 65.0893, w: 5.7778, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 77, zone: "Center 3", group: "center-3", x: 37.5556, y: 65.1786, w: 5.6667, h: 1.4286, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 78, zone: "Center 3", group: "center-3", x: 43.6667, y: 65.0893, w: 5.7778, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 79, zone: "Center 3", group: "center-3", x: 52.6667, y: 65.0893, w: 5.7778, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 80, zone: "Center 3", group: "center-3", x: 58.7778, y: 65.1786, w: 5.6667, h: 1.4286, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 81, zone: "Center 3", group: "center-3", x: 65.1111, y: 65.0893, w: 5.5556, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 82, zone: "Center 3", group: "center-3", x: 71.2222, y: 65.0893, w: 5.6667, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 83, zone: "Center 4", group: "center-4", x: 25, y: 73.8393, w: 5.6667, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 84, zone: "Center 4", group: "center-4", x: 31.1111, y: 73.8393, w: 5.6667, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 85, zone: "Center 4", group: "center-4", x: 37.3333, y: 73.8393, w: 5.7778, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 86, zone: "Center 4", group: "center-4", x: 43.4444, y: 73.8393, w: 5.7778, h: 1.6071, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 87, zone: "Center 4", group: "center-4", x: 52.4444, y: 73.8393, w: 5.7778, h: 1.6071, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 88, zone: "Center 4", group: "center-4", x: 58.5556, y: 73.8393, w: 5.7778, h: 1.6071, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 89, zone: "Center 4", group: "center-4", x: 64.8889, y: 73.8393, w: 5.7778, h: 1.6071, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 90, zone: "Center 4", group: "center-4", x: 71.1111, y: 73.8393, w: 5.6667, h: 1.6071, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 91, zone: "Center 4", group: "center-4", x: 19.8889, y: 76.7857, w: 1.8889, h: 4.5536, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 92, zone: "Center 4", group: "center-4", x: 78.6667, y: 76.5179, w: 2, h: 4.4643, orientation: "vertical", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 93, zone: "Center 4", group: "center-4", x: 24.8889, y: 82.3214, w: 5.7778, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 94, zone: "Center 4", group: "center-4", x: 31.1111, y: 82.3214, w: 5.6667, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 95, zone: "Center 4", group: "center-4", x: 37.3333, y: 82.3214, w: 5.6667, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 96, zone: "Center 4", group: "center-4", x: 43.4444, y: 82.3214, w: 5.7778, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 97, zone: "Center 4", group: "center-4", x: 52.4444, y: 82.3214, w: 5.7778, h: 1.6071, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 98, zone: "Center 4", group: "center-4", x: 58.5556, y: 82.3214, w: 5.7778, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 99, zone: "Center 4", group: "center-4", x: 64.8889, y: 82.3214, w: 5.7778, h: 1.5179, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
+  { id: 100, zone: "Center 4", group: "center-4", x: 71, y: 82.3214, w: 5.7778, h: 1.6071, orientation: "horizontal", lengthFt: 8, depthFt: 2.5, tableType: "standard", bundleEligible: false, adjacentTableIds: [], category: "vendor", shape: "rect" },
 ];
 
 export const TABLE_BY_ID: Record<number, TableDef> = Object.fromEntries(
@@ -238,25 +259,19 @@ export function getTable(id: number): TableDef | undefined {
 export const GROUP_ORDER: TableGroup[] = [
   "left-wall",
   "right-wall",
-  "front-wall",
-  "rear-wall",
   "center-1",
   "center-2",
   "center-3",
   "center-4",
-  "center-5",
 ];
 
 export const GROUP_LABELS: Record<TableGroup, string> = {
   "left-wall": "Left Wall",
   "right-wall": "Right Wall",
-  "front-wall": "Front Corner",
-  "rear-wall": "Rear Wall",
   "center-1": "Center 1 — Entrance",
   "center-2": "Center 2",
   "center-3": "Center 3",
-  "center-4": "Center 4",
-  "center-5": "Center 5 — Rear",
+  "center-4": "Center 4 — Back",
 };
 
 export interface TableGroupSummary {
@@ -293,8 +308,31 @@ export function tableAccessibleName(
   return `Table ${pad2(t.id)}, ${GROUP_LABELS[t.group]}, ${t.lengthFt} by ${t.depthFt} feet, ${state}`;
 }
 
-export function basePriceCents(t: TableDef): number {
-  return t.tableType === "endcap" ? EVENT.endcapPriceCents : EVENT.standardPriceCents;
+// --- Early-bird helpers -----------------------------------------------------
+// Everything that prices a table goes through here, so the cart, the page copy
+// and the server can never disagree about which price is in force.
+
+export function earlyBirdEndsAt(): Date {
+  return new Date(EVENT.earlyBirdEndsIso);
+}
+
+export function isEarlyBird(now: Date = new Date()): boolean {
+  return now.getTime() < earlyBirdEndsAt().getTime();
+}
+
+/** The price one 8' table sells for right now. */
+export function currentTablePriceCents(now: Date = new Date()): number {
+  return isEarlyBird(now) ? EVENT.earlyBirdPriceCents : EVENT.standardPriceCents;
+}
+
+/** What a vendor saves per table by booking before the deadline. */
+export function earlyBirdSavingCents(): number {
+  return Math.max(0, EVENT.standardPriceCents - EVENT.earlyBirdPriceCents);
+}
+
+export function basePriceCents(t: TableDef, now: Date = new Date()): number {
+  if (t.tableType === "endcap") return EVENT.endcapPriceCents;
+  return currentTablePriceCents(now);
 }
 
 export function resolvePromo(input?: string | null, codes: PromoCode[] = PROMO_CODES): PromoCode | null {

@@ -1,7 +1,12 @@
 import type { Metadata } from "next";
+import { currentTablePriceCents, formatUSD } from "../reserve/tables";
 import LocalLanding from "../components/LocalLanding";
 import FaqJsonLd from "../components/FaqJsonLd";
 import { SITE_URL, type Faq } from "../lib/site";
+
+// Re-render twice an hour so the quoted table price follows the early-bird
+// deadline without needing a deploy.
+export const revalidate = 1800;
 
 const PATH = "/card-show-lawton-ok";
 
@@ -29,7 +34,7 @@ const faqs: Faq[] = [
   },
   {
     q: "Can Lawton vendors reserve a table?",
-    a: "Absolutely. Reserve your exact table online on the interactive floor map — tables are $75 each.",
+    a: `Absolutely. Reserve your exact table online on the interactive floor map — tables are ${formatUSD(currentTablePriceCents())} each.`,
   },
 ];
 

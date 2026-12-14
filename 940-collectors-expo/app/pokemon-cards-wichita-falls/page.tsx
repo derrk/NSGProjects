@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import LocalLanding from "../components/LocalLanding";
 import FaqJsonLd from "../components/FaqJsonLd";
-import { SITE_URL, type Faq } from "../lib/site";
+import { SITE_URL, type Faq, VENUE } from "../lib/site";
 
 const PATH = "/pokemon-cards-wichita-falls";
 
@@ -22,7 +22,7 @@ export const metadata: Metadata = {
 const pokemonFaqs: Faq[] = [
   {
     q: "Where can I buy Pokémon cards in Wichita Falls?",
-    a: "At the 940 Collector's Expo — a recurring collectibles show at Sikes Senter in Wichita Falls, TX, with multiple Pokémon vendors selling singles, sealed product, and graded slabs all in one room.",
+    a: `At the 940 Collector's Expo — a recurring collectibles show at ${VENUE.name} in Wichita Falls, TX, with multiple Pokémon vendors selling singles, sealed product, and graded slabs all in one room.`,
   },
   {
     q: "Can I sell or trade my Pokémon cards there?",
@@ -70,7 +70,7 @@ export default function Page() {
       <LocalLanding
         eyebrow="Pokémon TCG · Wichita Falls, TX"
         h1="Pokémon Cards in Wichita Falls"
-        lede="Hunting for Pokémon cards in Wichita Falls? The 940 Collector's Expo brings dozens of vendors under one roof at Sikes Senter — the easiest place in North Texas to buy, sell, and trade Pokémon TCG, from bulk commons to graded vintage grails."
+        lede={`Hunting for Pokémon cards in Wichita Falls? The 940 Collector's Expo brings dozens of vendors under one roof at ${VENUE.name} — the easiest place in North Texas to buy, sell, and trade Pokémon TCG, from bulk commons to graded vintage grails.`}
         find={[
           "Singles",
           "Sealed & ETBs",

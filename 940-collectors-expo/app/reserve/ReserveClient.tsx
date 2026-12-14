@@ -2,22 +2,25 @@
 
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { ArrowLeft, Info, Tag, ShoppingCart, X, Map as MapIcon, List } from "lucide-react";
+import { ArrowLeft, Info, ShoppingCart, X, Map as MapIcon, List } from "lucide-react";
 import { ReservationProvider, useReservation } from "./ReservationContext";
 import ExpoFloorMap, { type FloorStatus, type FloorVendor } from "./ExpoFloorMap";
 import TableListView from "./TableListView";
 import CartPanel from "./CartPanel";
 import CheckoutModal from "./CheckoutModal";
 import VendorDirectory from "./VendorDirectory";
-import { EVENT, formatUSD } from "./tables";
+import { EVENT, formatUSD, currentTablePriceCents } from "./tables";
+import EarlyBirdBanner from "../components/EarlyBirdBanner";
 import { spookyFx } from "../lib/spooky";
 
 // The booking floor map — the same ExpoFloorMap used in preview + admin, wired to
 // the reservation cart: tap an open table to add it (green goop 🎃), tap a booked
 // table to see the vendor (logo shown on their table).
 function BookingMap() {
-  const { vendors, cart, toggleTable, getVendor } = useReservation();
+  const { vendors, cart, toggleTable, getVendor, blocked } = useReservation();
   const status: FloorStatus = {};
+  // Host/organiser tables are drawn as not-for-sale rather than looking open.
+  for (const id of blocked) status[id] = "blocked";
   const vendorInfo: Record<number, FloorVendor> = {};
   for (const key of Object.keys(vendors)) {
     const id = Number(key);
@@ -114,39 +117,11 @@ function AvailabilityChip() {
 }
 
 // Live early-bird promo counter (X of 25 left) — hidden if no capped code exists.
-function EarlyBirdChip() {
-  const { promos } = useReservation();
-  // Only advertise the early-bird code publicly; other admin codes stay unlisted.
-  const eb = promos.find((p) => p.code === "EARLYBIRD940");
-  if (!eb || eb.maxUses == null) return null;
-  const gone = (eb.remaining ?? 0) <= 0;
-  return (
-    <div
-      className={`flex items-center gap-2 px-4 py-2 rounded-full border text-sm ${
-        gone
-          ? "bg-white/5 border-white/10 text-[#E5E7EB]/40"
-          : "bg-[#6EE04A]/10 border-[#6EE04A]/35 text-[#9CF07E]"
-      }`}
-    >
-      <Tag size={14} />
-      {gone ? (
-        <span>
-          Early-bird code <span className="font-mono">{eb.code}</span> — sold out
-        </span>
-      ) : (
-        <span>
-          Early-bird <span className="font-mono font-bold">{eb.code}</span>:{" "}
-          <span className="font-bold">{eb.remaining}</span> of {eb.maxUses} left · $85/table
-        </span>
-      )}
-    </div>
-  );
-}
 
 export default function ReserveClient() {
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [canceled, setCanceled] = useState(false);
-  const price = formatUSD(EVENT.standardPriceCents);
+  const price = formatUSD(currentTablePriceCents());
 
   // Returning from a canceled Stripe checkout (?canceled=1) — let them know.
   useEffect(() => {
@@ -201,7 +176,10 @@ export default function ReserveClient() {
                 <span className="font-bold text-white">8′ × 2.5′</span>
               </div>
               <AvailabilityChip />
-              <EarlyBirdChip />
+            </div>
+
+            <div className="mt-5">
+              <EarlyBirdBanner />
             </div>
 
             {/* Color legend — what each table color means on the map. */}
@@ -210,6 +188,7 @@ export default function ReserveClient() {
               <LegendSwatch fill="#A855F7" stroke="#D8B4FE" label="Your pick" />
               <LegendSwatch fill="#6EE04A" stroke="#3F9E1E" label="Booked" />
               <LegendSwatch fill="#F97316" stroke="#C2410C" label="Pending payment" />
+              <LegendSwatch fill="#241C33" stroke="#4A4160" label="Not for sale" />
               <span className="text-[#E5E7EB]/40">Tap a booked table to see who&apos;s there.</span>
             </div>
           </motion.div>

@@ -2,7 +2,8 @@
 
 import { motion } from "framer-motion";
 import { ArrowRight, CheckCircle } from "lucide-react";
-import { EVENT, formatUSD } from "../reserve/tables";
+import { EVENT, formatUSD, currentTablePriceCents } from "../reserve/tables";
+import EarlyBirdBanner from "./EarlyBirdBanner";
 
 const benefits = [
   "Access to hundreds of passionate collectors",
@@ -70,10 +71,15 @@ export default function VendorSection() {
               <div className="mb-8">
                 <p className="text-[#E5E7EB]/50 text-sm font-medium uppercase tracking-widest mb-1">Table Pricing</p>
                 <p className="text-white text-5xl font-black">
-                  {formatUSD(EVENT.standardPriceCents)}
+                  {formatUSD(currentTablePriceCents())}
                   <span className="text-xl text-[#E5E7EB]/50 font-bold"> / table</span>
                 </p>
-                <p className="text-[#E5E7EB]/50 text-sm mt-1">One flat rate — reserve online in minutes</p>
+                <p className="text-[#E5E7EB]/50 text-sm mt-1">
+                  Reserve online in minutes — pick your exact table on the floor map.
+                </p>
+                <div className="mt-4 flex">
+                  <EarlyBirdBanner variant="chip" />
+                </div>
               </div>
 
               <div className="space-y-4 mb-8">

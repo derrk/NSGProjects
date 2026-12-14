@@ -1,7 +1,12 @@
 import type { Metadata } from "next";
+import { currentTablePriceCents, formatUSD } from "../reserve/tables";
 import LocalLanding from "../components/LocalLanding";
 import FaqJsonLd from "../components/FaqJsonLd";
-import { SITE_URL, type Faq } from "../lib/site";
+import { SITE_URL, type Faq, VENUE } from "../lib/site";
+
+// Re-render twice an hour so the quoted table price follows the early-bird
+// deadline without needing a deploy.
+export const revalidate = 1800;
 
 const PATH = "/trading-card-show-wichita-falls";
 
@@ -29,14 +34,14 @@ const faqs: Faq[] = [
   },
   {
     q: "How do I get a vendor table?",
-    a: "Reserve online: pick your exact table on the interactive floor map and check out. Tables are $75 each.",
+    a: `Reserve online: pick your exact table on the interactive floor map and check out. Tables are ${formatUSD(currentTablePriceCents())} each.`,
   },
 ];
 
 const narrative = [
   {
     heading: "The card show North Texas has been waiting for",
-    body: "The 940 Collector's Expo brings the whole trading card community together at Sikes Senter in Wichita Falls. Instead of driving hours to the metroplex, collectors get a room full of dealers close to home — Pokémon, sports, Magic, One Piece, Yu-Gi-Oh! and more, all in one place.",
+    body: `The 940 Collector's Expo brings the whole trading card community together at ${VENUE.name} in Wichita Falls. Instead of driving hours to the metroplex, collectors get a room full of dealers close to home — Pokémon, sports, Magic, One Piece, Yu-Gi-Oh! and more, all in one place.`,
   },
   {
     heading: "Buy, sell, trade, and hang out",

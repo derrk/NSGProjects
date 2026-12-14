@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import LocalLanding from "../components/LocalLanding";
 import FaqJsonLd from "../components/FaqJsonLd";
-import { SITE_URL, type Faq } from "../lib/site";
+import { SITE_URL, type Faq, VENUE } from "../lib/site";
 
 const PATH = "/funko-pops-wichita-falls";
 
@@ -21,7 +21,7 @@ export const metadata: Metadata = {
 const faqs: Faq[] = [
   {
     q: "Where can I buy Funko Pops in Wichita Falls?",
-    a: "At the 940 Collector's Expo — a recurring collectibles show at Sikes Senter in Wichita Falls, TX, with vendors carrying exclusives, chases, vaulted figures, and common Pops.",
+    a: `At the 940 Collector's Expo — a recurring collectibles show at ${VENUE.name} in Wichita Falls, TX, with vendors carrying exclusives, chases, vaulted figures, and common Pops.`,
   },
   {
     q: "Can I sell or trade my Funko collection?",

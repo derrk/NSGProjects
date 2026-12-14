@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import LocalLanding from "../components/LocalLanding";
 import FaqJsonLd from "../components/FaqJsonLd";
-import { SITE_URL, type Faq } from "../lib/site";
+import { SITE_URL, type Faq, VENUE } from "../lib/site";
 
 const PATH = "/comic-books-wichita-falls";
 
@@ -21,7 +21,7 @@ export const metadata: Metadata = {
 const faqs: Faq[] = [
   {
     q: "Where can I find comic books in Wichita Falls?",
-    a: "At the 940 Collector's Expo — a recurring collectibles show at Sikes Senter in Wichita Falls, TX, with vendors selling back-issue bins, key issues, graded slabs, and modern comics.",
+    a: `At the 940 Collector's Expo — a recurring collectibles show at ${VENUE.name} in Wichita Falls, TX, with vendors selling back-issue bins, key issues, graded slabs, and modern comics.`,
   },
   {
     q: "Can I sell or trade my comics?",

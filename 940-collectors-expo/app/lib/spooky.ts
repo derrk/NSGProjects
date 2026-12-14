@@ -59,7 +59,17 @@ function flyBatSwarm(n = 34) {
   }
 }
 
+// Seasonal: the bats belong to a Halloween show. Off the rest of the year, so a
+// January vendor doesn't get a bat screech for booking a table. Set
+// SPOOKY_MONTHS to [] to retire it, or add months to bring it back.
+const SPOOKY_MONTHS = [9]; // 0-indexed: 9 = October
+
+export function spookySeasonOn(now: Date = new Date()): boolean {
+  return SPOOKY_MONTHS.includes(now.getMonth());
+}
+
 export function spookyFx() {
+  if (!spookySeasonOn()) return;
   playBatSound();
   flyBatSwarm();
 }

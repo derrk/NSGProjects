@@ -6,13 +6,13 @@ import {
   TABLE_LAYOUT,
   CANVAS,
   ENTRANCES,
-  TICKETING_COUNTER,
+  EXITS,
   TABLE_GROUPS,
   tableAccessibleName,
 } from "./tables";
 import { instagramHandle, instagramUrl } from "../lib/instagram";
 
-export type FloorStatus = Record<number, "held" | "confirmed">;
+export type FloorStatus = Record<number, "held" | "confirmed" | "blocked">;
 
 export interface FloorVendor {
   business: string;
@@ -50,17 +50,21 @@ const COLORS = {
   heldStroke: "#C2410C",
   soldFill: "#6EE04A", // slime green — sold / booked
   soldStroke: "#3F9E1E",
+  blockedFill: "#241C33", // flat grey-purple — not for sale (hosts / organiser)
+  blockedStroke: "#4A4160",
+  blockedText: "#8A7FA6",
 };
 
-// Perimeter wall of the new venue plan, in % of CANVAS. Sized so every wall
+// Perimeter wall of the Ray Clymer plan, in % of CANVAS. Sized so every wall
 // table sits just inside its wall.
-const ROOM = { l: 6.3, r: 92.8, t: 2.6, b: 94.2 };
+const ROOM = { l: 4.4, r: 95.6, t: 1.8, b: 98 };
 
 const STATUS_KEY = [
   { label: "Available", fill: COLORS.tableFill, stroke: COLORS.tableStroke },
   { label: "In your cart", fill: COLORS.selFill, stroke: COLORS.selStroke },
   { label: "Pending payment", fill: COLORS.heldFill, stroke: COLORS.heldStroke },
   { label: "Booked", fill: COLORS.soldFill, stroke: COLORS.soldStroke },
+  { label: "Not for sale", fill: COLORS.blockedFill, stroke: COLORS.blockedStroke },
 ];
 
 export default function ExpoFloorMap({
@@ -86,17 +90,9 @@ export default function ExpoFloorMap({
     return () => document.removeEventListener("keydown", onKey);
   }, [expanded]);
 
-  const bottomEnt = ENTRANCES.find((e) => e.side === "bottom");
+  const topEnt = ENTRANCES.find((e) => e.side === "top");
   const L = px(ROOM.l, CANVAS.w), R = px(ROOM.r, CANVAS.w), T = px(ROOM.t, CANVAS.h), B = px(ROOM.b, CANVAS.h);
-
-  // Ticketing Counter octagon (a fixed venue feature, never bookable).
-  const tcX = px(TICKETING_COUNTER.cx, CANVAS.w);
-  const tcY = px(TICKETING_COUNTER.cy, CANVAS.h);
-  const tcR = px(TICKETING_COUNTER.r, CANVAS.w);
-  const octagon = Array.from({ length: 8 }, (_, i) => {
-    const a = (Math.PI / 4) * i + Math.PI / 8;
-    return `${tcX + tcR * Math.cos(a)},${tcY + tcR * Math.sin(a)}`;
-  }).join(" ");
+  const EXIT_HALF = 2.2; // % of canvas width, half the drawn exit opening
 
   // Tables sharing the spotlighted vendor's reservation.
   const spotlightTables = spotlight
@@ -109,23 +105,38 @@ export default function ExpoFloorMap({
   // Walls + tables — shared by the inline map and the full-screen view.
   const svgChildren = (
     <>
-      {/* Perimeter: top, both sides, and the bottom wall broken by the main
-          entrance / roll-up. */}
-      <line x1={L} y1={T} x2={R} y2={T} stroke={COLORS.wall} strokeWidth={4} />
+      {/* Perimeter: both sides, the bottom wall broken by its two exits, and the
+          top wall broken by the main bank of doors. */}
       <line x1={L} y1={T} x2={L} y2={B} stroke={COLORS.wall} strokeWidth={4} />
       <line x1={R} y1={T} x2={R} y2={B} stroke={COLORS.wall} strokeWidth={4} />
-      {bottomEnt ? (
+      {topEnt ? (
         <>
-          <line x1={L} y1={B} x2={px(bottomEnt.a, CANVAS.w)} y2={B} stroke={COLORS.wall} strokeWidth={4} />
-          <line x1={px(bottomEnt.b, CANVAS.w)} y1={B} x2={R} y2={B} stroke={COLORS.wall} strokeWidth={4} />
-          <text x={px((bottomEnt.a + bottomEnt.b) / 2, CANVAS.w)} y={B - 14} fill={COLORS.wall} fontSize={20} fontWeight={700} textAnchor="middle" style={{ letterSpacing: 1 }}>MAIN ENTRANCE</text>
+          <line x1={L} y1={T} x2={px(topEnt.a, CANVAS.w)} y2={T} stroke={COLORS.wall} strokeWidth={4} />
+          <line x1={px(topEnt.b, CANVAS.w)} y1={T} x2={R} y2={T} stroke={COLORS.wall} strokeWidth={4} />
+          <text x={px((topEnt.a + topEnt.b) / 2, CANVAS.w)} y={T + 26} fill={COLORS.wall} fontSize={20} fontWeight={700} textAnchor="middle" style={{ letterSpacing: 1 }}>MAIN ENTRANCE</text>
         </>
-      ) : <line x1={L} y1={B} x2={R} y2={B} stroke={COLORS.wall} strokeWidth={4} />}
+      ) : <line x1={L} y1={T} x2={R} y2={T} stroke={COLORS.wall} strokeWidth={4} />}
 
-      {/* Ticketing Counter — patrons come in, buy here, then pass either side. */}
-      <polygon points={octagon} fill="#2A1B4D" stroke={COLORS.wall} strokeWidth={3} />
-      <text x={tcX} y={tcY - 6} fill={COLORS.wall} fontSize={14} fontWeight={700} textAnchor="middle" dominantBaseline="central" style={{ letterSpacing: 0.5 }}>TICKETING</text>
-      <text x={tcX} y={tcY + 12} fill={COLORS.wall} fontSize={14} fontWeight={700} textAnchor="middle" dominantBaseline="central" style={{ letterSpacing: 0.5 }}>COUNTER</text>
+      {/* Bottom wall, with a gap drawn at each exit door. */}
+      {(() => {
+        const gaps = EXITS.filter((e) => e.side === "bottom")
+          .map((e) => [e.at - EXIT_HALF, e.at + EXIT_HALF] as const)
+          .sort((a, b) => a[0] - b[0]);
+        const segs: [number, number][] = [];
+        let cursor = ROOM.l;
+        for (const [a, b] of gaps) { segs.push([cursor, a]); cursor = b; }
+        segs.push([cursor, ROOM.r]);
+        return (
+          <>
+            {segs.map(([a, b], i) => (
+              <line key={i} x1={px(a, CANVAS.w)} y1={B} x2={px(b, CANVAS.w)} y2={B} stroke={COLORS.wall} strokeWidth={4} />
+            ))}
+            {gaps.map(([a, b], i) => (
+              <text key={`x${i}`} x={px((a + b) / 2, CANVAS.w)} y={B - 10} fill={COLORS.wall} fontSize={13} fontWeight={700} textAnchor="middle" style={{ letterSpacing: 1 }}>EXIT</text>
+            ))}
+          </>
+        );
+      })()}
 
       {TABLE_LAYOUT.map((t) => {
         const live = status?.[t.id];
@@ -135,6 +146,7 @@ export default function ExpoFloorMap({
         if (isSel) { fill = COLORS.selFill; stroke = COLORS.selStroke; text = "#FFFFFF"; }
         else if (live === "confirmed") { fill = COLORS.soldFill; stroke = COLORS.soldStroke; text = "#14210A"; }
         else if (live === "held") { fill = COLORS.heldFill; stroke = COLORS.heldStroke; text = "#14210A"; }
+        else if (live === "blocked") { fill = COLORS.blockedFill; stroke = COLORS.blockedStroke; text = COLORS.blockedText; }
         const x = px(t.x, CANVAS.w), y = px(t.y, CANVAS.h), w = px(t.w, CANVAS.w), h = px(t.h, CANVAS.h);
         const cx = x + w / 2, cy = y + h / 2;
         const rot = t.orientation === "vertical";
@@ -143,7 +155,8 @@ export default function ExpoFloorMap({
 
         // Click: booked -> spotlight (if enabled), else select/manage via onTableClick.
         const doSpotlight = spotlightOnBooked && !!vendor;
-        const clickable = doSpotlight || (!!onTableClick && !(spotlightOnBooked && vendor));
+        const clickable =
+          live !== "blocked" && (doSpotlight || (!!onTableClick && !(spotlightOnBooked && vendor)));
         const onClick = clickable
           ? () => (doSpotlight ? setSpotlight({ id: t.id, v: vendor! }) : onTableClick?.(t.id))
           : undefined;
@@ -155,6 +168,8 @@ export default function ExpoFloorMap({
           ? "booked"
           : live === "held"
           ? "held"
+          : live === "blocked"
+          ? "unavailable"
           : "available";
 
         return (
