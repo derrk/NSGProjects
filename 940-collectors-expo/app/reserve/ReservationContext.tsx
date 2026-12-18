@@ -1,5 +1,7 @@
 "use client";
 
+import type { ShowConfig } from "../lib/shows";
+
 import {
   createContext,
   useContext,
@@ -51,6 +53,8 @@ export interface PromoStatus {
 }
 
 interface ReservationState {
+  /** The show this cart and floor belong to. */
+  show: ShowConfig;
   vendors: VendorMap;
   blocked: Set<number>;
   cart: number[];
@@ -105,7 +109,15 @@ export interface VendorListing {
   tables: number[];
 }
 
-export function ReservationProvider({ children }: { children: React.ReactNode }) {
+export function ReservationProvider({
+  children,
+  show,
+}: {
+  children: React.ReactNode;
+  show: ShowConfig;
+}) {
+  const showId = show.id;
+  const q = `show=${encodeURIComponent(showId)}`;
   const [mode, setMode] = useState<Mode>("loading");
   const [stripeEnabled, setStripeEnabled] = useState(false);
   const [vendors, setVendors] = useState<VendorMap>({});
@@ -124,7 +136,7 @@ export function ReservationProvider({ children }: { children: React.ReactNode })
 
   const fetchMedia = useCallback(async () => {
     try {
-      const res = await fetch("/api/reservations?media=1", { cache: "no-store" });
+      const res = await fetch(`/api/reservations?media=1&${q}`, { cache: "no-store" });
       if (!res.ok) return;
       const json = await res.json();
       if (!Array.isArray(json?.media)) return;
@@ -159,7 +171,7 @@ export function ReservationProvider({ children }: { children: React.ReactNode })
 
   const refreshBackend = useCallback(async () => {
     try {
-      const res = await fetch("/api/reservations", { cache: "no-store" });
+      const res = await fetch(`/api/reservations?${q}`, { cache: "no-store" });
       if (!res.ok) return; // keep last-known-good state on a transient/server error
       const json = await res.json();
       if (json?.configured && !json.error) applyPublic(json);
@@ -183,7 +195,7 @@ export function ReservationProvider({ children }: { children: React.ReactNode })
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch("/api/reservations", { cache: "no-store" });
+        const res = await fetch(`/api/reservations?${q}`, { cache: "no-store" });
         const json = await res.json();
         if (cancelled) return;
         setStripeEnabled(!!json?.stripeEnabled);
@@ -350,7 +362,10 @@ export function ReservationProvider({ children }: { children: React.ReactNode })
     () => promos.map((p) => ({ code: p.code, type: p.type, value: p.value, label: p.label, maxUses: p.maxUses })),
     [promos]
   );
-  const pricing = useMemo(() => computePricing(cart, promoInput, promoCodes), [cart, promoInput, promoCodes]);
+  const pricing = useMemo(
+    () => computePricing(cart, promoInput, promoCodes, show),
+    [cart, promoInput, promoCodes, show]
+  );
 
   // Public vendor directory: one entry per CONFIRMED vendor, deduped across their
   // tables, with logo/bio merged in from the separately-loaded media. Built from
@@ -410,7 +425,7 @@ export function ReservationProvider({ children }: { children: React.ReactNode })
           const res = await fetch("/api/reservations", {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ tableNumbers: cart, promoCode: promoInput || null, paymentMethod, profile }),
+            body: JSON.stringify({ eventId: showId, tableNumbers: cart, promoCode: promoInput || null, paymentMethod, profile }),
           });
           const json = await res.json();
           if (res.status === 409) {
@@ -455,6 +470,7 @@ export function ReservationProvider({ children }: { children: React.ReactNode })
   return (
     <Ctx.Provider
       value={{
+        show,
         vendors,
         blocked,
         cart,

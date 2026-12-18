@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { supabaseConfigured } from "../../lib/supabase";
 import { stripeConfigured } from "../../lib/stripe";
 import { createTicketOrder } from "../../lib/tickets-service";
+import { resolveShow } from "../../lib/shows";
 
 export const dynamic = "force-dynamic";
 
@@ -11,6 +12,7 @@ export async function POST(req: Request) {
   if (!stripeConfigured()) return NextResponse.json({ error: "payments_unavailable" }, { status: 503 });
 
   let body: {
+    eventId?: string;
     name?: string;
     phone?: string;
     email?: string;
@@ -27,6 +29,7 @@ export async function POST(req: Request) {
   const origin = req.headers.get("origin") ?? undefined;
   try {
     const result = await createTicketOrder({
+      eventId: resolveShow(body.eventId).id,
       name: String(body.name ?? ""),
       phone: String(body.phone ?? ""),
       email: String(body.email ?? ""),

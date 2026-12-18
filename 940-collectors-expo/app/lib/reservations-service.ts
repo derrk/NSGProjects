@@ -2,6 +2,7 @@ import "server-only";
 import { getServiceClient } from "./supabase";
 import { computePricing, getTable, resolvePromo, FOUNDER_TABLES, TICKET_TABLES, SEATING_TABLES, RESERVED_TABLES, EVENT } from "../reserve/tables";
 import { getActivePromoCodes, getActivePromoStatuses, type PromoRow } from "./promo-service";
+import { requireShow, tablePriceCentsFor } from "./shows";
 import { createCheckoutSession, stripeConfigured } from "./stripe";
 
 // Tables that can never be booked by the public (HQ + ticketing + customer seating
@@ -33,6 +34,7 @@ export class PromoExhaustedError extends Error {
 }
 
 export interface HoldInput {
+  eventId: string;
   tableNumbers: number[];
   promoCode?: string | null;
   paymentMethod?: "zelle" | "stripe";
@@ -73,11 +75,12 @@ function genCode(): string {
 // (Abandoned Stripe card holds are still freed by the checkout.session.expired
 // webhook — that's independent of the Zelle window.)
 
-export async function getPublicState(): Promise<{
+export async function getPublicState(eventId: string): Promise<{
   reservations: PublicReservation[];
   blocked: number[];
   promos: PromoRow[];
 }> {
+  const show = requireShow(eventId);
   const sb = getServiceClient();
   const [{ data: rt, error: e1 }, { data: bl, error: e2 }] = await Promise.all([
     sb
@@ -87,8 +90,9 @@ export async function getPublicState(): Promise<{
       // every 60s poll — otherwise every visitor re-downloads all vendor logos
       // continuously and blows the DB egress quota.
       .select("table_number, reservations!inner(res_code,status,business,instagram,category,featured)")
-      .eq("active", true),
-    sb.from("blocked_tables").select("table_number"),
+      .eq("active", true)
+      .eq("event_id", show.id),
+    sb.from("blocked_tables").select("table_number").eq("event_id", show.id),
   ]);
   if (e1) throw e1;
   if (e2) throw e2;
@@ -132,12 +136,14 @@ export interface FeaturedVendor {
   photo: string | null;
   category: string | null;
 }
-export async function getFeaturedVendors(): Promise<FeaturedVendor[]> {
+export async function getFeaturedVendors(eventId: string): Promise<FeaturedVendor[]> {
+  const show = requireShow(eventId);
   const sb = getServiceClient();
   const { data, error } = await sb
     .from("reservations")
     .select("res_code,business,instagram,bio,photo,category")
     .eq("featured", true)
+    .eq("event_id", show.id)
     .eq("status", "confirmed");
   if (error) throw error;
   return (data ?? []).map((r: Record<string, unknown>) => ({
@@ -154,14 +160,16 @@ export async function getFeaturedVendors(): Promise<FeaturedVendor[]> {
 // fetched sparingly by the client (once on load + after a booking) rather than
 // on the recurring availability poll. Kept separate from getPublicState to keep
 // per-poll egress tiny.
-export async function getVendorMedia(): Promise<{
+export async function getVendorMedia(eventId: string): Promise<{
   media: { tableNumber: number; photo: string | null; bio: string | null }[];
 }> {
+  const show = requireShow(eventId);
   const sb = getServiceClient();
   const { data, error } = await sb
     .from("reservation_tables")
     .select("table_number, reservations!inner(photo,bio)")
-    .eq("active", true);
+    .eq("active", true)
+    .eq("event_id", show.id);
   if (error) throw error;
   const media = (data ?? [])
     .map((row: Record<string, unknown>) => {
@@ -179,16 +187,18 @@ export async function getVendorMedia(): Promise<{
 // Admin-only: put table(s) on hold with minimal info (no vendor profile needed).
 // Creates a pending reservation the organizer can flesh out later via Edit.
 export async function createAdminHold(
+  eventId: string,
   tableNumbers: number[],
   label?: string
 ): Promise<{ resCode: string; tables: number[] }> {
+  const show = requireShow(eventId);
   const sb = getServiceClient();
   const tables = [...new Set(tableNumbers)].filter((n) => !!getTable(n) && !NON_VENDOR_TABLES.includes(n));
   if (tables.length === 0) throw new Error("No valid tables selected.");
 
   const [{ data: taken }, { data: blocked }] = await Promise.all([
-    sb.from("reservation_tables").select("table_number").eq("active", true).in("table_number", tables),
-    sb.from("blocked_tables").select("table_number").in("table_number", tables),
+    sb.from("reservation_tables").select("table_number").eq("active", true).eq("event_id", show.id).in("table_number", tables),
+    sb.from("blocked_tables").select("table_number").eq("event_id", show.id).in("table_number", tables),
   ]);
   const conflicts = [
     ...(taken ?? []).map((t: { table_number: number }) => t.table_number),
@@ -201,6 +211,7 @@ export async function createAdminHold(
     .from("reservations")
     .insert({
       res_code: resCode,
+      event_id: show.id,
       status: "pending",
       business: (label && label.trim()) || "Held",
       email: "",
@@ -211,7 +222,7 @@ export async function createAdminHold(
     .single();
   if (e1 || !resRow) throw e1 ?? new Error("Failed to create hold.");
 
-  const rows = tables.map((n) => ({ reservation_id: resRow.id, table_number: n, active: true }));
+  const rows = tables.map((n) => ({ reservation_id: resRow.id, event_id: show.id, table_number: n, active: true }));
   const { error: e2 } = await sb.from("reservation_tables").insert(rows);
   if (e2) {
     await sb.from("reservations").delete().eq("id", resRow.id); // cleanup orphan
@@ -224,11 +235,13 @@ export async function createAdminHold(
 // Admin-only: release ALL current holds/confirmations to start a fresh show. Rows
 // stay in the DB (status 'released', tables deactivated) so records survive — they
 // just drop off the public map, admin lists, and the CSV export.
-export async function archiveAllActive(): Promise<{ count: number }> {
+export async function archiveAllActive(eventId: string): Promise<{ count: number }> {
+  const show = requireShow(eventId);
   const sb = getServiceClient();
   const { data: active, error } = await sb
     .from("reservations")
     .select("id")
+    .eq("event_id", show.id)
     .in("status", ["pending", "confirmed"]);
   if (error) throw error;
   const ids = (active ?? []).map((r: { id: string }) => r.id as string);
@@ -243,6 +256,7 @@ export async function archiveAllActive(): Promise<{ count: number }> {
 export async function createHold(
   input: HoldInput
 ): Promise<{ resCode: string; amountCents: number; paymentMethod: "zelle" | "stripe"; checkoutUrl?: string }> {
+  const show = requireShow(input.eventId);
   const sb = getServiceClient();
   const tableNumbers = [...new Set(input.tableNumbers)].filter((n) => !!getTable(n));
   if (tableNumbers.length === 0) throw new Error("No valid tables selected.");
@@ -269,8 +283,8 @@ export async function createHold(
 
   // Pre-check availability (the unique index is the real guard against races).
   const [{ data: taken }, { data: blocked }] = await Promise.all([
-    sb.from("reservation_tables").select("table_number").eq("active", true).in("table_number", tableNumbers),
-    sb.from("blocked_tables").select("table_number").in("table_number", tableNumbers),
+    sb.from("reservation_tables").select("table_number").eq("active", true).eq("event_id", show.id).in("table_number", tableNumbers),
+    sb.from("blocked_tables").select("table_number").eq("event_id", show.id).in("table_number", tableNumbers),
   ]);
   const conflicts = [
     ...(taken ?? []).map((t: { table_number: number }) => t.table_number),
@@ -293,6 +307,7 @@ export async function createHold(
     .from("reservations")
     .insert({
       res_code: resCode,
+      event_id: show.id,
       status: "pending",
       business: input.profile.business,
       first_name: input.profile.firstName ?? null,
@@ -314,7 +329,7 @@ export async function createHold(
     .single();
   if (e1 || !resRow) throw e1 ?? new Error("Failed to create reservation.");
 
-  const rows = tableNumbers.map((n) => ({ reservation_id: resRow.id, table_number: n, active: true }));
+  const rows = tableNumbers.map((n) => ({ reservation_id: resRow.id, event_id: show.id, table_number: n, active: true }));
   const { error: e2 } = await sb.from("reservation_tables").insert(rows);
   if (e2) {
     await sb.from("reservations").delete().eq("id", resRow.id); // cleanup orphan
@@ -384,14 +399,19 @@ export interface AdminReservation {
   tables: number[];
 }
 
-export async function listReservations(): Promise<AdminReservation[]> {
+export async function listReservations(eventId: string): Promise<AdminReservation[]> {
+  const show = requireShow(eventId);
   const sb = getServiceClient();
   const baseCols =
     "id,res_code,status,business,first_name,last_name,email,phone,instagram,category,photo,amount_cents,promo_code,featured,created_at,reservation_tables(table_number,active)";
   // `cols` is a plain string, so both calls share one (loose) result type — lets
   // us fall back without spotlight_posted if the column isn't migrated yet (0008).
   const run = (cols: string) =>
-    sb.from("reservations").select(cols).order("created_at", { ascending: false });
+    sb
+      .from("reservations")
+      .select(cols)
+      .eq("event_id", show.id)
+      .order("created_at", { ascending: false });
   let res = await run(`${baseCols},spotlight_posted`);
   if (res.error && /spotlight_posted/i.test(res.error.message ?? "")) {
     res = await run(baseCols);
@@ -466,11 +486,12 @@ export async function changeReservationTables(resCode: string, newTables: number
 
   const { data: row, error: e0 } = await sb
     .from("reservations")
-    .select("id,reservation_tables(table_number,active)")
+    .select("id,event_id,reservation_tables(table_number,active)")
     .eq("res_code", resCode)
     .single();
   if (e0 || !row) throw e0 ?? new Error("Reservation not found.");
   const resId = row.id as string;
+  const resEventId = row.event_id as string;
   const current = ((row.reservation_tables as { table_number: number; active: boolean }[]) ?? [])
     .filter((t) => t.active)
     .map((t) => t.table_number);
@@ -484,8 +505,8 @@ export async function changeReservationTables(resCode: string, newTables: number
   // THIS reservation is fine).
   if (toAdd.length) {
     const [{ data: taken }, { data: blocked }] = await Promise.all([
-      sb.from("reservation_tables").select("table_number,reservation_id").eq("active", true).in("table_number", toAdd),
-      sb.from("blocked_tables").select("table_number").in("table_number", toAdd),
+      sb.from("reservation_tables").select("table_number,reservation_id").eq("active", true).eq("event_id", resEventId).in("table_number", toAdd),
+      sb.from("blocked_tables").select("table_number").eq("event_id", resEventId).in("table_number", toAdd),
     ]);
     const conflicts = [
       ...(taken ?? []).filter((t) => t.reservation_id !== resId).map((t: { table_number: number }) => t.table_number),
@@ -505,7 +526,7 @@ export async function changeReservationTables(resCode: string, newTables: number
   }
   // Claim the added tables (the unique index is the real race guard).
   if (toAdd.length) {
-    const rows = toAdd.map((n) => ({ reservation_id: resId, table_number: n, active: true }));
+    const rows = toAdd.map((n) => ({ reservation_id: resId, event_id: resEventId, table_number: n, active: true }));
     const { error } = await sb.from("reservation_tables").insert(rows);
     if (error) {
       // Roll back the frees so we never strand the vendor with fewer tables.

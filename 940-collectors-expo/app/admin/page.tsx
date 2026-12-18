@@ -4,6 +4,15 @@ import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { formatUSD, getTable, SEATING_TABLES, TABLE_LAYOUT } from "../reserve/tables";
 import { EVENT_DATE_ISO, EVENT_DATE_LABEL } from "../lib/site";
 import ExpoFloorMap, { type FloorStatus } from "../reserve/ExpoFloorMap";
+import {
+  SHOWS,
+  SHOW_IDS,
+  currentShow,
+  resolveShow,
+  daysUntil,
+  tablePriceCentsFor,
+  type ShowConfig,
+} from "../lib/shows";
 import { saveImageDataUrl } from "../lib/save-image";
 import { fileToLogoDataUrl } from "../lib/image-upload";
 
@@ -80,6 +89,21 @@ function csvCell(v: unknown): string {
 }
 
 export default function AdminPage() {
+  // Which show every panel on this page is about. Persisted so a reload keeps
+  // you where you were; every fetch below carries it.
+  const [showId, setShowId] = useState<string>(() => {
+    if (typeof window !== "undefined") {
+      const saved = window.localStorage.getItem("admin.showId");
+      if (saved && SHOW_IDS.includes(saved)) return saved;
+    }
+    return currentShow().id;
+  });
+  const show = resolveShow(showId);
+  const q = `show=${encodeURIComponent(show.id)}`;
+  useEffect(() => {
+    try { window.localStorage.setItem("admin.showId", show.id); } catch { /* private mode */ }
+  }, [show.id]);
+
   const [authed, setAuthed] = useState<boolean | null>(null);
   const [configured, setConfigured] = useState(true);
   const [passcode, setPasscode] = useState("");
@@ -98,7 +122,7 @@ export default function AdminPage() {
   const [promoCodes, setPromoCodes] = useState<AdminPromo[]>([]);
 
   const load = useCallback(async () => {
-    const res = await fetch("/api/admin/reservations", { cache: "no-store" });
+    const res = await fetch(`/api/admin/reservations?${q}`, { cache: "no-store" });
     if (res.status === 401) {
       setAuthed(false);
       return;
@@ -121,7 +145,7 @@ export default function AdminPage() {
       const ij = await iq.json();
       setInquiries(ij.inquiries ?? []);
     }
-    const tk = await fetch("/api/admin/tickets", { cache: "no-store" });
+    const tk = await fetch(`/api/admin/tickets?${q}`, { cache: "no-store" });
     if (tk.ok) {
       const tj = await tk.json();
       setTickets(tj.tickets ?? []);
@@ -136,7 +160,7 @@ export default function AdminPage() {
       const pj = await pc.json();
       setPromoCodes(pj.codes ?? []);
     }
-  }, []);
+  }, [q]);
 
   useEffect(() => {
     load();
@@ -182,7 +206,7 @@ export default function AdminPage() {
       const res = await fetch("/api/admin/reservations/hold", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ tableNumbers: [id], label }),
+        body: JSON.stringify({ eventId: show.id, tableNumbers: [id], label }),
       });
       const j = await res.json().catch(() => ({}));
       setFlash(
@@ -201,7 +225,11 @@ export default function AdminPage() {
   const archiveAll = async () => {
     setBusy("archive");
     try {
-      const res = await fetch("/api/admin/reservations/archive-all", { method: "POST" });
+      const res = await fetch("/api/admin/reservations/archive-all", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ eventId: show.id }),
+      });
       const j = await res.json().catch(() => ({}));
       setFlash(
         res.ok
@@ -220,7 +248,11 @@ export default function AdminPage() {
     if (!confirm("Reset online-ticket counts to zero for the new show? Past paid orders are archived (kept as records), NOT deleted. This does not affect table holds.")) return;
     setBusy("resettix");
     try {
-      const res = await fetch("/api/admin/tickets/reset", { method: "POST" });
+      const res = await fetch("/api/admin/tickets/reset", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ eventId: show.id }),
+      });
       const j = await res.json().catch(() => ({}));
       setFlash(
         res.ok
@@ -462,10 +494,10 @@ export default function AdminPage() {
   const tablesSold = confirmed.reduce((s, r) => s + bookableTables(r.tables).length, 0);
   const pendingTables = pending.reduce((s, r) => s + bookableTables(r.tables).length, 0);
   const availableTables = Math.max(0, BOOKABLE_TABLE_COUNT - tablesSold - pendingTables);
-  const daysUntilShow = Math.max(
-    0,
-    Math.ceil((new Date(EVENT_DATE_ISO).getTime() - Date.now()) / 86_400_000)
-  );
+  const daysUntilShow = Math.max(0, daysUntil(show));
+  const soldPct = BOOKABLE_TABLE_COUNT
+    ? Math.round(((tablesSold + pendingTables) / BOOKABLE_TABLE_COUNT) * 100)
+    : 0;
 
   // Online tickets.
   const paidTickets = tickets.filter((t) => t.status === "paid");
@@ -563,6 +595,35 @@ export default function AdminPage() {
             </div>
           </div>
 
+          {/* Which show everything below is about */}
+          <div className="retro-panel p-4">
+            <p className="pixel-eyebrow text-[#A855F7] mb-2.5" style={{ fontSize: 9 }}>Viewing show</p>
+            <div role="group" aria-label="Choose which show to manage" className="flex flex-wrap gap-2">
+              {SHOWS.map((sh) => {
+                const on = sh.id === show.id;
+                return (
+                  <button
+                    key={sh.id}
+                    type="button"
+                    onClick={() => setShowId(sh.id)}
+                    aria-pressed={on}
+                    className={`px-3.5 py-2 rounded-lg text-sm font-semibold transition-colors ${
+                      on
+                        ? "bg-[#A855F7] text-white"
+                        : "bg-[#0B0713] border border-white/10 text-[#E5E7EB]/70 hover:text-white"
+                    }`}
+                  >
+                    {sh.dateShort}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-xs text-[#E5E7EB]/40 mt-2.5">
+              Every count, list and action on this page applies to{" "}
+              <span className="text-[#E5E7EB]/70 font-semibold">{show.name}</span> only.
+            </p>
+          </div>
+
           {/* Countdown to show day */}
           <div className="retro-panel p-4 flex items-center justify-between gap-3">
             <div>
@@ -574,7 +635,7 @@ export default function AdminPage() {
                 </span>
               </p>
             </div>
-            <p className="text-sm text-[#E5E7EB]/50 text-right shrink-0">{EVENT_DATE_LABEL}</p>
+            <p className="text-sm text-[#E5E7EB]/50 text-right shrink-0">{show.dateLabel}</p>
           </div>
 
           {/* Table counts (tables, not reservations) */}
@@ -583,6 +644,29 @@ export default function AdminPage() {
             <Stat label="Pending" value={String(pendingTables)} />
             <Stat label="Sold" value={String(tablesSold)} />
             <Stat label="Inquiries" value={String(newInquiries.length)} />
+          </div>
+
+          {/* How full the floor is: sold + pending against the whole room. */}
+          <div className="retro-panel p-4">
+            <div className="flex items-baseline justify-between gap-3 mb-2.5">
+              <p className="pixel-eyebrow text-[#E5E7EB]/40" style={{ fontSize: 9 }}>Floor sold</p>
+              <p className="text-sm text-[#E5E7EB]/60">
+                <span className="text-white font-bold tabular-nums">{tablesSold + pendingTables}</span>
+                {" of "}
+                <span className="tabular-nums">{BOOKABLE_TABLE_COUNT}</span> tables ·{" "}
+                <span className="text-white font-bold tabular-nums">{soldPct}%</span>
+              </p>
+            </div>
+            <div className="h-2.5 w-full rounded-full bg-[#0B0713] border border-white/10 overflow-hidden flex">
+              <div className="h-full bg-[#6EE04A]" style={{ width: `${(tablesSold / BOOKABLE_TABLE_COUNT) * 100}%` }} />
+              <div className="h-full bg-[#F97316]" style={{ width: `${(pendingTables / BOOKABLE_TABLE_COUNT) * 100}%` }} />
+            </div>
+            <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2.5 text-xs text-[#E5E7EB]/50">
+              <span><span className="inline-block w-2 h-2 rounded-sm bg-[#6EE04A] mr-1.5" />Sold {tablesSold}</span>
+              <span><span className="inline-block w-2 h-2 rounded-sm bg-[#F97316] mr-1.5" />Pending {pendingTables}</span>
+              <span><span className="inline-block w-2 h-2 rounded-sm bg-[#241C33] border border-white/15 mr-1.5" />Open {availableTables}</span>
+              <span className="text-[#E5E7EB]/35">Tables are {formatUSD(tablePriceCentsFor(show))} right now</span>
+            </div>
           </div>
 
           {/* Revenue by status — money collected (confirmed) vs money still owed

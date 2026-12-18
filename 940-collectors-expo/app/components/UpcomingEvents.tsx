@@ -2,25 +2,20 @@
 
 import { motion } from "framer-motion";
 import { Calendar, MapPin, Clock } from "lucide-react";
-import { EVENT_DATE_LABEL, EVENT_DATE_SHORT, EVENT_HOURS_LABEL, VENUE } from "../lib/site";
+import { VENUE } from "../lib/site";
+import { upcomingShows, daysUntil, dayLabelFor } from "../lib/shows";
 
-const events: {
-  title: string;
-  date: string;
-  time: string;
-  location: string;
-  status: "coming-soon" | "open";
-  badge: string;
-}[] = [
-  {
-    title: "940 Collectors Expo — November Show",
-    date: EVENT_DATE_LABEL,
-    time: `${EVENT_HOURS_LABEL} · VIP 9 AM`,
-    location: `${VENUE.name} · ${VENUE.city}, ${VENUE.region}`,
-    status: "open",
-    badge: EVENT_DATE_SHORT,
-  },
-];
+// Every show still to come, soonest first — the section grows by itself as
+// shows are added to app/lib/shows.ts.
+const events = upcomingShows().map((s, i) => ({
+  show: s,
+  title: `940 Collectors Expo — ${s.name}`,
+  date: s.dateLabel,
+  time: `${s.hoursLabel} · VIP 9 AM`,
+  location: `${VENUE.name} · ${VENUE.city}, ${VENUE.region}`,
+  badge: s.dateShort,
+  isNext: i === 0,
+}));
 
 export default function UpcomingEvents() {
   return (
@@ -49,7 +44,7 @@ export default function UpcomingEvents() {
         <div className="max-w-3xl mx-auto space-y-4">
           {events.map((event, i) => (
             <motion.div
-              key={i}
+              key={event.show.id}
               initial={{ opacity: 0, y: 20 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
@@ -62,7 +57,18 @@ export default function UpcomingEvents() {
                     <Calendar size={24} className="text-[#A855F7]" />
                   </div>
                   <div>
-                    <h3 className="font-bold text-white text-lg">{event.title}</h3>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="font-bold text-white text-lg">{event.title}</h3>
+                      {event.isNext ? (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-[#A855F7]/20 text-[#C99BFF] border border-[#A855F7]/30">
+                          Next up
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-[#6EE04A]/15 text-[#9CF07E] border border-[#6EE04A]/30">
+                          Booking open
+                        </span>
+                      )}
+                    </div>
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1">
                       <span className="flex items-center gap-1 text-sm font-semibold text-[#FACC15]">
                         <Calendar size={13} /> {event.date}
@@ -73,19 +79,22 @@ export default function UpcomingEvents() {
                       <span className="flex items-center gap-1 text-sm text-[#E5E7EB]/50">
                         <MapPin size={13} /> {event.location}
                       </span>
+                      <span className="text-sm text-[#E5E7EB]/40">
+                        {dayLabelFor(event.show)} · {daysUntil(event.show)} days away
+                      </span>
                     </div>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-3">
-                  <span className="px-3 py-1.5 rounded-full text-xs font-bold bg-[#FACC15]/10 text-[#FACC15] border border-[#FACC15]/20">
+                  <span className="px-3 py-1.5 rounded-full text-xs font-bold bg-[#FACC15]/10 text-[#FACC15] border border-[#FACC15]/20 whitespace-nowrap">
                     {event.badge}
                   </span>
                   <a
-                    href="#contact"
-                    className="px-5 py-2.5 rounded-full bg-[#A855F7] text-white text-sm font-semibold hover:bg-[#9333EA] transition-colors"
+                    href={`/reserve?show=${event.show.id}`}
+                    className="px-5 py-2.5 rounded-full bg-[#A855F7] text-white text-sm font-semibold hover:bg-[#9333EA] transition-colors whitespace-nowrap"
                   >
-                    Get Notified
+                    Reserve a Table
                   </a>
                 </div>
               </div>
@@ -102,7 +111,8 @@ export default function UpcomingEvents() {
           className="mt-6 max-w-3xl mx-auto rounded-2xl border border-dashed border-white/10 p-6 text-center"
         >
           <p className="text-[#E5E7EB]/30 text-sm font-medium">
-            More 940 Collector&apos;s Expo dates will be announced right here
+            Book early and take your pick of the floor — the best tables go first,
+            and both shows are open now.
           </p>
         </motion.div>
       </div>

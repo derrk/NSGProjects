@@ -3,6 +3,14 @@
 // Coordinates are percentages of the 900 x 1120 floor-plan reference, so the
 // map stays responsive.
 
+import {
+  currentShow,
+  tablePriceCentsFor,
+  isEarlyBirdFor,
+  earlyBirdSavingCentsFor,
+  type ShowConfig,
+} from "../lib/shows";
+
 export type TableType = "standard" | "endcap";
 
 // Location groups on the floor plan. The main entrance is the bank of doors at
@@ -64,20 +72,8 @@ export const CANVAS = { w: 900, h: 1120 };
 // ---------------------------------------------------------------------------
 export const EVENT = {
   name: "940 Collector Expo",
-  venueName: "Ray Clymer Exhibit Hall",
   roomFt: { w: 90, h: 42 },
-  // --- Early-bird pricing -------------------------------------------------
-  // The price rises on its own at the deadline: no deploy needed. The SERVER
-  // recomputes every total from these values when a hold is created, so a page
-  // left open past the deadline cannot still buy at the early-bird price.
-  earlyBirdPriceCents: 7500, // $75 per 8' table while the early bird runs
-  standardPriceCents: 9000, // $90 per 8' table once it ends
-  // Sunday 20 Dec, end of day. Short first window; revisit after week one.
-  // This is a real deadline, not a display: at this moment every quote and
-  // every new hold becomes $90 on its own. Moving it later is fine — vendors
-  // who already booked keep the price they paid — but while it reads this
-  // date the price really does rise here.
-  earlyBirdEndsIso: "2026-12-20T23:59:59-06:00", // Wichita Falls is CST in winter
+  // Dates and per-table prices are per show — see app/lib/shows.ts.
   endcapPriceCents: 9000, // no end-cap tables this show; kept for the type
   bundle: {
     enabled: false, // no 6' end-cap bundles this show — all tables are uniform 8'
@@ -317,29 +313,34 @@ export function tableAccessibleName(
 
 // --- Early-bird helpers -----------------------------------------------------
 // Everything that prices a table goes through here, so the cart, the page copy
-// and the server can never disagree about which price is in force.
+// and the server can never disagree about which price is in force. Each takes
+// the show being priced; omitting it means the one the site is leading with.
 
-export function earlyBirdEndsAt(): Date {
-  return new Date(EVENT.earlyBirdEndsIso);
+export function earlyBirdEndsAt(show: ShowConfig = currentShow()): Date | null {
+  return show.earlyBirdEndsIso ? new Date(show.earlyBirdEndsIso) : null;
 }
 
-export function isEarlyBird(now: Date = new Date()): boolean {
-  return now.getTime() < earlyBirdEndsAt().getTime();
+export function isEarlyBird(show: ShowConfig = currentShow(), now: Date = new Date()): boolean {
+  return isEarlyBirdFor(show, now);
 }
 
-/** The price one 8' table sells for right now. */
-export function currentTablePriceCents(now: Date = new Date()): number {
-  return isEarlyBird(now) ? EVENT.earlyBirdPriceCents : EVENT.standardPriceCents;
+/** The price one 8' table sells for at this show right now. */
+export function currentTablePriceCents(show: ShowConfig = currentShow(), now: Date = new Date()): number {
+  return tablePriceCentsFor(show, now);
 }
 
-/** What a vendor saves per table by booking before the deadline. */
-export function earlyBirdSavingCents(): number {
-  return Math.max(0, EVENT.standardPriceCents - EVENT.earlyBirdPriceCents);
+/** What a vendor saves per table by booking before this show's deadline. */
+export function earlyBirdSavingCents(show: ShowConfig = currentShow()): number {
+  return earlyBirdSavingCentsFor(show);
 }
 
-export function basePriceCents(t: TableDef, now: Date = new Date()): number {
+export function basePriceCents(
+  t: TableDef,
+  show: ShowConfig = currentShow(),
+  now: Date = new Date()
+): number {
   if (t.tableType === "endcap") return EVENT.endcapPriceCents;
-  return currentTablePriceCents(now);
+  return tablePriceCentsFor(show, now);
 }
 
 export function resolvePromo(input?: string | null, codes: PromoCode[] = PROMO_CODES): PromoCode | null {
@@ -379,7 +380,12 @@ export interface Pricing {
 // Order of operations: full base price → corner bundle (−$10 each) → discount code.
 // A `table_price` code (early bird) resets every table's price; the difference
 // from the full price is surfaced as the code's savings so the cart stays clear.
-export function computePricing(cartIds: number[], promoInput?: string | null, codes: PromoCode[] = PROMO_CODES): Pricing {
+export function computePricing(
+  cartIds: number[],
+  promoInput?: string | null,
+  codes: PromoCode[] = PROMO_CODES,
+  show: ShowConfig = currentShow()
+): Pricing {
   const cartSet = new Set(cartIds);
   const promo = resolvePromo(promoInput, codes);
   const promoInvalid = !!promoInput && promoInput.trim().length > 0 && !promo;
@@ -391,7 +397,7 @@ export function computePricing(cartIds: number[], promoInput?: string | null, co
   for (const id of cartIds) {
     const table = getTable(id);
     if (!table) continue;
-    const baseCents = basePriceCents(table); // full price (shown before discounts)
+    const baseCents = basePriceCents(table, show); // full price (shown before discounts)
     let bundledWith: number | null = null;
 
     if (table.tableType === "endcap" && EVENT.bundle.enabled) {

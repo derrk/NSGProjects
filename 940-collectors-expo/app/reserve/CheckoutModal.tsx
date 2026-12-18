@@ -54,7 +54,7 @@ export default function CheckoutModal({
   open: boolean;
   onClose: () => void;
 }) {
-  const { cart, pricing, remainingMs, holdExpiresAt, submitReservation, stripeEnabled } = useReservation();
+  const { cart, pricing, remainingMs, holdExpiresAt, submitReservation, stripeEnabled, show } = useReservation();
   const [step, setStep] = useState<Step>("form");
   const [confirmation, setConfirmation] = useState<{ code: string; tables: number[]; total: number }>();
   const [error, setError] = useState<string | null>(null);
@@ -497,7 +497,7 @@ export default function CheckoutModal({
 
                   <div className="rounded-xl bg-[#0B0713] border border-white/5 p-4 mb-5 text-sm">
                     <p className="text-xs font-semibold text-[#E5E7EB]/40 uppercase tracking-widest mb-2">
-                      Held {confirmation.tables.length > 1 ? "tables" : "table"} at {EVENT.venueName}
+                      Held {confirmation.tables.length > 1 ? "tables" : "table"} at {show.venueName}
                     </p>
                     <div className="flex flex-wrap justify-center gap-1.5">
                       {confirmation.tables.map((id) => (

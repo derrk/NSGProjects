@@ -94,12 +94,18 @@ function SoldOut() {
   );
 }
 
-export default function ReservePage() {
+export default async function ReservePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ show?: string | string[] }>;
+}) {
+  const sp = await searchParams;
+  const raw = Array.isArray(sp.show) ? sp.show[0] : sp.show;
   return (
     <>
       <Nav />
       {RESERVATIONS_MODE === "open" ? (
-        <ReserveClient />
+        <ReserveClient showId={raw} />
       ) : RESERVATIONS_MODE === "preview" ? (
         <PreviewView />
       ) : RESERVATIONS_MODE === "paused" ? (

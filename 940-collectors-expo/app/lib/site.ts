@@ -1,3 +1,4 @@
+import { currentShow, dayLabelFor } from "./shows";
 // Central SEO / site config. Safe to import from server or client (no secrets).
 
 // Production URL — MUST match the host the site actually serves on so that the
@@ -41,21 +42,20 @@ const MAP_Q = encodeURIComponent(`${VENUE.name}, ${VENUE_ADDRESS}`);
 export const MAP_EMBED_SRC = `https://www.google.com/maps?q=${MAP_Q}&output=embed`;
 export const MAP_LINK = `https://www.google.com/maps/search/?api=1&query=${MAP_Q}`;
 
-// --- Next event ------------------------------------------------------------
-// Wichita Falls is US Central. A January show is CST = -06:00 (DST does not
-// start until March).
-export const EVENT_DATE_ISO = "2027-01-23T09:00:00-06:00"; // set -> unlocks Event rich results
-export const EVENT_END_ISO = "2027-01-23T18:00:00-06:00";
-export const EVENT_DATE_LABEL = "January 23, 2027";
-export const EVENT_DATE_SHORT = "Jan 23, 2027";
-// Derived from the date above so the weekday can never contradict it.
-export const EVENT_DAY_LABEL = new Date(EVENT_DATE_ISO).toLocaleDateString("en-US", {
-  weekday: "long",
-  timeZone: "America/Chicago",
-});
-export const EVENT_HOURS_LABEL = "10 AM – 6 PM";
-export const EVENT_VIP_LABEL = "VIP early access at 9 AM";
-export const VENDOR_SETUP_LABEL = "7:30 AM – 10 AM";
+// --- Next event -------------------------------------------------------------
+// Derived from the shows registry rather than written out here, so the whole
+// site rolls on to the next show by itself once one has passed. To change a
+// date or add a show, edit app/lib/shows.ts.
+const NEXT = currentShow();
+
+export const EVENT_DATE_ISO = NEXT.startIso; // set -> unlocks Event rich results
+export const EVENT_END_ISO = NEXT.endIso;
+export const EVENT_DATE_LABEL = NEXT.dateLabel;
+export const EVENT_DATE_SHORT = NEXT.dateShort;
+export const EVENT_DAY_LABEL = dayLabelFor(NEXT);
+export const EVENT_HOURS_LABEL = NEXT.hoursLabel;
+export const EVENT_VIP_LABEL = NEXT.vipLabel;
+export const VENDOR_SETUP_LABEL = NEXT.vendorSetupLabel;
 
 // Admission (VIP online ticketing not live yet).
 export const ADMISSION = {
@@ -162,7 +162,7 @@ export interface Faq {
 export const FAQS: Faq[] = [
   {
     q: "When is the 940 Collector's Expo?",
-    a: "Our next show is Saturday, January 23, 2027. General admission runs 10 AM to 6 PM, with VIP early access starting at 9 AM.",
+    a: `Our next show is ${dayLabelFor(NEXT)}, ${NEXT.dateLabel}. General admission runs ${NEXT.hoursLabel.replace("–", "to")}, with VIP early access starting at 9 AM.`,
   },
   {
     q: "How much is admission?",

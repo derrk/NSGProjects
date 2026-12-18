@@ -1,6 +1,7 @@
 import "server-only";
 import { Resend } from "resend";
 import { SITE_URL, SITE_NAME } from "./site";
+import { currentShow, getShow } from "./shows";
 import { EVENT, formatUSD } from "../reserve/tables";
 
 // Transactional email via Resend. Gated on RESEND_API_KEY — if it's absent,
@@ -26,6 +27,13 @@ export interface ResEmailInfo {
   firstName?: string | null;
   tables: number[];
   amountCents: number;
+  /** Which show this booking is for. Defaults to the one the site leads with. */
+  showId?: string | null;
+}
+
+/** The show a booking email is about, by id, falling back to the current one. */
+function showOf(r: { showId?: string | null }) {
+  return getShow(r.showId ?? undefined) ?? currentShow();
 }
 
 export interface SendResult {
@@ -73,7 +81,7 @@ function shell(title: string, body: string): string {
       </div>
     </div>
     <p style="text-align:center;color:#6b7280;font-size:11px;margin:16px 0;">
-      940 Collector's Expo · ${EVENT.venueName}, ${EVENT.roomFt ? "Wichita Falls, TX" : ""} · <a href="${SITE_URL}" style="color:#a855f7;">${SITE_URL.replace(/^https?:\/\//, "")}</a>
+      940 Collector's Expo · ${currentShow().venueName}, Wichita Falls, TX · <a href="${SITE_URL}" style="color:#a855f7;">${SITE_URL.replace(/^https?:\/\//, "")}</a>
     </p>
   </div></body></html>`;
 }
@@ -127,8 +135,9 @@ export async function sendVendorConfirmation(r: ResEmailInfo) {
     <div style="margin:0 0 16px;">${tableChips(r.tables)}</div>
     <table style="width:100%;border-collapse:collapse;margin:0 0 16px;">
       ${row("Confirmation #", r.resCode)}
+      ${row("Show", `${showOf(r).dateLabel} · ${showOf(r).hoursLabel}`)}
       ${row("Amount paid", formatUSD(r.amountCents))}
-      ${row("Venue", `${EVENT.venueName}, Wichita Falls, TX`)}
+      ${row("Venue", `${showOf(r).venueName}, Wichita Falls, TX`)}
     </table>
     <p style="color:#9ca3af;font-size:13px;line-height:1.6;margin:0;">We'll email you setup details and the show schedule as the date approaches. See you there!</p>`;
   return send({ to: r.email, subject: `You're confirmed for the 940 Collector's Expo ✔`, html: shell("You're confirmed!", body) });
@@ -282,6 +291,6 @@ export async function sendTicketConfirmation(t: {
         ${row("Order #", t.orderCode)}
       </table>
     </div>
-    <p style="color:#9ca3af;font-size:13px;line-height:1.6;margin:0;">At the door, just show this email or give your name — we'll have your order (${t.orderCode}) on the list. ${EVENT.venueName}, Wichita Falls, TX. See you there!</p>`;
+    <p style="color:#9ca3af;font-size:13px;line-height:1.6;margin:0;">At the door, just show this email or give your name — we'll have your order (${t.orderCode}) on the list. ${currentShow().venueName}, Wichita Falls, TX. See you there!</p>`;
   return send({ to: t.email, subject: `Your 940 Collector's Expo tickets — ${t.orderCode}`, html: shell("You're in! 🎟️", body) });
 }

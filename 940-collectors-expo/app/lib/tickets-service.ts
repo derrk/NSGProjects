@@ -1,10 +1,12 @@
 import "server-only";
 import { getServiceClient } from "./supabase";
+import { requireShow } from "./shows";
 import { TICKETS } from "./site";
 import { createTicketCheckoutSession, stripeConfigured } from "./stripe";
 import { sendTicketConfirmation } from "./email";
 
 export interface TicketOrderInput {
+  eventId: string;
   name: string;
   phone: string;
   email: string;
@@ -53,6 +55,7 @@ export async function createTicketOrder(
   input: TicketOrderInput
 ): Promise<{ orderCode: string; amountCents: number; checkoutUrl: string }> {
   if (!stripeConfigured()) throw new Error("payments_unavailable");
+  const show = requireShow(input.eventId);
   const clamp = (n: unknown) => Math.max(0, Math.min(MAX_QTY, Math.floor(Number(n) || 0)));
   const vipQty = clamp(input.vipQty);
   const gaQty = clamp(input.gaQty);
@@ -77,6 +80,7 @@ export async function createTicketOrder(
       .from("ticket_orders")
       .insert({
         order_code: orderCode,
+        event_id: show.id,
         name,
         phone,
         email,
@@ -158,13 +162,15 @@ export async function getTicketOrderCodeByStripeSession(sessionId: string): Prom
   return (data?.order_code as string) ?? null;
 }
 
-export async function listTicketOrders(): Promise<TicketOrder[]> {
+export async function listTicketOrders(eventId: string): Promise<TicketOrder[]> {
+  const show = requireShow(eventId);
   const sb = getServiceClient();
   const { data, error } = await sb
     .from("ticket_orders")
     .select(
       "id,order_code,name,phone,email,vip_qty,ga_qty,extra_entries,giveaway_entries,amount_cents,status,paid_at,created_at"
     )
+    .eq("event_id", show.id)
     .order("created_at", { ascending: false });
   if (error) throw error;
   return (data ?? []).map((r: Record<string, unknown>) => ({
@@ -187,9 +193,10 @@ export async function listTicketOrders(): Promise<TicketOrder[]> {
 // Admin-only: reset ticket counts for a new show. Paid orders are marked
 // 'archived' (kept as records) so the admin totals restart at zero for the new
 // show; new sales come in as 'paid' and count fresh.
-export async function archiveAllTickets(): Promise<{ count: number }> {
+export async function archiveAllTickets(eventId: string): Promise<{ count: number }> {
+  const show = requireShow(eventId);
   const sb = getServiceClient();
-  const { data, error } = await sb.from("ticket_orders").select("id").eq("status", "paid");
+  const { data, error } = await sb.from("ticket_orders").select("id").eq("event_id", show.id).eq("status", "paid");
   if (error) throw error;
   const ids = (data ?? []).map((r: { id: string }) => r.id as string);
   if (ids.length === 0) return { count: 0 };

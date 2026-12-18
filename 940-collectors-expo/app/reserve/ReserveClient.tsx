@@ -10,6 +10,12 @@ import CartPanel from "./CartPanel";
 import CheckoutModal from "./CheckoutModal";
 import VendorDirectory from "./VendorDirectory";
 import { EVENT, formatUSD, currentTablePriceCents } from "./tables";
+import {
+  bookableShows,
+  resolveShow,
+  daysUntil,
+  type ShowConfig,
+} from "../lib/shows";
 import EarlyBirdBanner from "../components/EarlyBirdBanner";
 import { spookyFx } from "../lib/spooky";
 
@@ -118,21 +124,62 @@ function AvailabilityChip() {
 
 // Live early-bird promo counter (X of 25 left) — hidden if no capped code exists.
 
-export default function ReserveClient() {
+/** Lets a vendor switch which show they are booking. */
+function ShowSwitcher({ shows, active }: { shows: ShowConfig[]; active: ShowConfig }) {
+  if (shows.length < 2) return null;
+  return (
+    <div className="mt-6">
+      <p className="text-xs uppercase tracking-widest text-[#E5E7EB]/45 mb-2">
+        Booking for
+      </p>
+      <div
+        role="group"
+        aria-label="Choose which show to book"
+        className="inline-flex flex-wrap gap-1.5 p-1 rounded-xl bg-[#171022] border border-white/10"
+      >
+        {shows.map((s) => {
+          const on = s.id === active.id;
+          const days = daysUntil(s);
+          return (
+            <a
+              key={s.id}
+              href={`/reserve?show=${s.id}`}
+              aria-current={on ? "true" : undefined}
+              className={`px-4 py-2 rounded-lg text-sm font-semibold transition-colors ${
+                on
+                  ? "bg-[#A855F7] text-white"
+                  : "text-[#E5E7EB]/70 hover:text-white hover:bg-white/5"
+              }`}
+            >
+              {s.dateShort}
+              <span className={`ml-2 text-xs font-medium ${on ? "text-white/70" : "text-[#E5E7EB]/40"}`}>
+                {days > 0 ? `${days}d away` : "this week"}
+              </span>
+            </a>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+export default function ReserveClient({ showId }: { showId?: string }) {
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [canceled, setCanceled] = useState(false);
-  const price = formatUSD(currentTablePriceCents());
+  const shows = bookableShows();
+  const show = resolveShow(showId);
+  const price = formatUSD(currentTablePriceCents(show));
 
   // Returning from a canceled Stripe checkout (?canceled=1) — let them know.
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get("canceled")) {
       setCanceled(true);
-      window.history.replaceState({}, "", "/reserve"); // don't re-show on refresh
+      window.history.replaceState({}, "", `/reserve?show=${show.id}`); // don't re-show on refresh
     }
   }, []);
 
   return (
-    <ReservationProvider>
+    <ReservationProvider show={show}>
       <main className="min-h-screen pt-24 pb-28 lg:pb-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           {canceled && (
@@ -161,10 +208,14 @@ export default function ReserveClient() {
               Reserve Your Table
             </h1>
             <p className="text-base sm:text-lg text-[#E5E7EB]/60 max-w-2xl">
-              Pick your spot on the {EVENT.venueName} floor, add one or more tables to
-              your cart, and check out. Every table is a standard 8′ × 2.5′ table.
-              Tables are held for {EVENT.holdMinutes} minutes while you complete your reservation.
+              Pick your spot on the {show.venueName} floor for{" "}
+              <span className="text-white font-semibold">{show.dateLabel}</span>, add one or
+              more tables to your cart, and check out. Every table is a standard 8′ × 2.5′
+              table. Tables are held for {EVENT.holdMinutes} minutes while you complete your
+              reservation.
             </p>
+
+            <ShowSwitcher shows={shows} active={show} />
 
             <div className="flex flex-wrap gap-2.5 mt-6">
               <div className="flex items-center gap-2 px-4 py-2 rounded-full bg-[#171022] border border-white/10 text-sm">
@@ -179,7 +230,7 @@ export default function ReserveClient() {
             </div>
 
             <div className="mt-5">
-              <EarlyBirdBanner />
+              <EarlyBirdBanner show={show} />
             </div>
 
             {/* Color legend — what each table color means on the map. */}

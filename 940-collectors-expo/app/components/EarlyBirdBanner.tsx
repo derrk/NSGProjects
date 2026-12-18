@@ -2,14 +2,14 @@
 
 import { useEffect, useState } from "react";
 import { Clock, Tag } from "lucide-react";
+import { formatUSD } from "../reserve/tables";
 import {
-  EVENT,
-  formatUSD,
-  isEarlyBird,
-  currentTablePriceCents,
-  earlyBirdEndsAt,
-  earlyBirdSavingCents,
-} from "../reserve/tables";
+  currentShow,
+  isEarlyBirdFor,
+  tablePriceCentsFor,
+  earlyBirdSavingCentsFor,
+  type ShowConfig,
+} from "../lib/shows";
 
 function remainingParts(ms: number) {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -33,27 +33,33 @@ const pad = (n: number) => String(n).padStart(2, "0");
  */
 export default function EarlyBirdBanner({
   variant = "banner",
+  show = currentShow(),
 }: {
   variant?: "banner" | "chip";
+  /** Which show's deadline to count down to. */
+  show?: ShowConfig;
 }) {
   // Rendered only after mount: the countdown depends on the viewer's clock, and
   // server-rendered text would hydrate mismatched.
   const [left, setLeft] = useState<number | null>(null);
 
+  const endsIso = show.earlyBirdEndsIso;
+
   useEffect(() => {
-    const tick = () => setLeft(earlyBirdEndsAt().getTime() - Date.now());
+    if (!endsIso) return;
+    const tick = () => setLeft(new Date(endsIso).getTime() - Date.now());
     tick();
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
-  }, []);
+  }, [endsIso]);
 
   const live = left != null && left > 0;
   // Before mount, fall back to the server's view so the markup is never empty.
-  const active = left == null ? isEarlyBird() : live;
+  const active = endsIso ? (left == null ? isEarlyBirdFor(show) : live) : false;
 
-  const now = formatUSD(active ? EVENT.earlyBirdPriceCents : EVENT.standardPriceCents);
-  const after = formatUSD(EVENT.standardPriceCents);
-  const saving = formatUSD(earlyBirdSavingCents());
+  const now = formatUSD(active ? show.earlyBirdPriceCents : show.standardPriceCents);
+  const after = formatUSD(show.standardPriceCents);
+  const saving = formatUSD(earlyBirdSavingCentsFor(show));
 
   if (!active) {
     if (variant === "chip") {
@@ -114,6 +120,6 @@ export default function EarlyBirdBanner({
 }
 
 /** The plain current price, for copy that just needs a number. */
-export function useCurrentTablePrice(): string {
-  return formatUSD(currentTablePriceCents());
+export function useCurrentTablePrice(show: ShowConfig = currentShow()): string {
+  return formatUSD(tablePriceCentsFor(show));
 }
