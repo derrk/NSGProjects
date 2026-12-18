@@ -270,12 +270,14 @@ export async function createHold(
   const codes = await getActivePromoCodes();
   const pricing = computePricing(tableNumbers, input.promoCode, codes);
 
-  // Enforce a limited-use promo code (e.g. early bird) across all reservations.
+  // Enforce a limited-use promo code (e.g. early bird). The cap is per show:
+  // March bookings must not eat January's allocation.
   const promo = resolvePromo(input.promoCode, codes);
   if (promo?.maxUses != null) {
     const { count } = await sb
       .from("reservations")
       .select("id", { count: "exact", head: true })
+      .eq("event_id", show.id)
       .eq("promo_code", promo.code)
       .neq("status", "released");
     if ((count ?? 0) >= promo.maxUses) throw new PromoExhaustedError(promo.code);
@@ -582,11 +584,16 @@ export async function resendConfirmation(resCode: string): Promise<void> {
 
 // Distinct vendor recipients (by email) whose reservation is in one of the
 // given statuses — used for the admin broadcast tool.
-export async function getVendorRecipients(statuses: string[]): Promise<BroadcastRecipient[]> {
+export async function getVendorRecipients(
+  eventId: string,
+  statuses: string[]
+): Promise<BroadcastRecipient[]> {
+  const show = requireShow(eventId);
   const sb = getServiceClient();
   const { data, error } = await sb
     .from("reservations")
     .select("email,first_name,business,status")
+    .eq("event_id", show.id)
     .in("status", statuses);
   if (error) throw error;
   const byEmail = new Map<string, BroadcastRecipient>();
@@ -607,12 +614,13 @@ export async function getVendorRecipients(statuses: string[]): Promise<Broadcast
 
 // Send a custom announcement to every distinct vendor in the given statuses.
 export async function broadcastToVendors(
+  eventId: string,
   statuses: string[],
   subject: string,
   message: string,
   attachment?: BroadcastAttachment | null
 ): Promise<{ sent: number; failed: number; total: number }> {
-  const recipients = await getVendorRecipients(statuses);
+  const recipients = await getVendorRecipients(eventId, statuses);
   const { sent, failed } = await sendVendorBroadcast(recipients, subject, message, attachment);
   return { sent, failed, total: recipients.length };
 }

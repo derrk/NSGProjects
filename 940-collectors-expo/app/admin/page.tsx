@@ -839,6 +839,7 @@ export default function AdminPage() {
 
       {broadcastOpen && (
         <BroadcastModal
+          showId={show.id}
           rows={rows}
           onClose={() => setBroadcastOpen(false)}
           onSent={(text, kind) => {
@@ -1614,10 +1615,13 @@ function EditReservationModal({
 
 function BroadcastModal({
   rows,
+  showId,
   onClose,
   onSent,
 }: {
   rows: AdminReservation[];
+  /** Only this show's vendors are mailed. */
+  showId: string;
   onClose: () => void;
   onSent: (msg: string, kind: "ok" | "error") => void;
 }) {
@@ -1667,7 +1671,7 @@ function BroadcastModal({
       const res = await fetch("/api/admin/broadcast", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ statuses, subject, message, attachment: attach }),
+        body: JSON.stringify({ eventId: showId, statuses, subject, message, attachment: attach }),
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) {

@@ -80,7 +80,7 @@ create index if not exists idx_reservations_event on reservations (event_id, sta
 create index if not exists idx_ticket_orders_event on ticket_orders (event_id, status);
 
 -- 4. Blocked tables are per-show too --------------------------------------
-do $
+do $$
 begin
   if not exists (
     select 1 from pg_constraint c
@@ -91,7 +91,7 @@ begin
     alter table blocked_tables drop constraint if exists blocked_tables_pkey;
     alter table blocked_tables add primary key (event_id, table_number);
   end if;
-end $;
+end $$;
 
 -- 5. Promo codes may be scoped to one show, or left null for all of them ---
 alter table promo_codes add column if not exists event_id text references events(id);

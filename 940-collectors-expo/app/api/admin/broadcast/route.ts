@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { isAdmin } from "../../../lib/admin-auth";
 import { supabaseConfigured } from "../../../lib/supabase";
 import { broadcastToVendors } from "../../../lib/reservations-service";
+import { getShow } from "../../../lib/shows";
 import { emailConfigured } from "../../../lib/email";
 
 // The attachment path sends individually (throttled), so give the function room
@@ -24,10 +25,12 @@ export async function POST(req: Request) {
   let statuses: string[] = [];
   let subject = "";
   let message = "";
+  let eventId: string | undefined;
   let attachment: { filename: string; content: string } | null = null;
   try {
     const body = await req.json();
     statuses = Array.isArray(body.statuses) ? body.statuses : [];
+    eventId = typeof body.eventId === "string" ? body.eventId : undefined;
     subject = typeof body.subject === "string" ? body.subject.trim() : "";
     message = typeof body.message === "string" ? body.message.trim() : "";
     const a = body.attachment;
@@ -37,6 +40,10 @@ export async function POST(req: Request) {
   } catch {
     return NextResponse.json({ error: "bad_request" }, { status: 400 });
   }
+
+  // A broadcast goes to one show's vendors: never mail every vendor we have.
+  const show = getShow(eventId);
+  if (!show) return NextResponse.json({ error: "unknown_show" }, { status: 400 });
 
   statuses = statuses.filter((s) => ALLOWED_STATUSES.includes(s));
   if (statuses.length === 0) {
@@ -52,7 +59,7 @@ export async function POST(req: Request) {
   }
 
   try {
-    const result = await broadcastToVendors(statuses, subject, message, attachment);
+    const result = await broadcastToVendors(show.id, statuses, subject, message, attachment);
     return NextResponse.json({ ok: true, ...result });
   } catch (e) {
     return NextResponse.json({ error: String((e as Error)?.message ?? e) }, { status: 400 });
